@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "site": "crown",
-  "source_commit": "c26bf888246f9daab1ecd1439c1289daebb07365",
+  "source_commit": "4cd1a686a09c0b491cc8abe1eacc5dd06992788c",
   "excluded": [
     ".git",
     "woff-test",
@@ -61,8 +61,8 @@
     },
     {
       "path": "estimate.html",
-      "size": 261895,
-      "sha256": "3a9ed573c9eccb483c0b3d3d4822e174c1ac4f5bbbeaf1d122a8803cb43f3edb"
+      "size": 267887,
+      "sha256": "aca28e8b649790a014b8ecfa2adf08d19339fcd0bf9e9294a15f91a9eee0f232"
     },
     {
       "path": "expense.html",
@@ -86,8 +86,8 @@
     },
     {
       "path": "index.html",
-      "size": 172367,
-      "sha256": "0dbbc510a7012faeeefa0562726ae1c2c6d02bfed03d825158fb8e09d1adf9e1"
+      "size": 174401,
+      "sha256": "9c3deff5a02322af5b11d1ca3d86af03c67bb7965a7a8245ccab36bbef6b8234"
     },
     {
       "path": "invoice.html",
@@ -146,8 +146,8 @@
     },
     {
       "path": "shared-consent-photo.js",
-      "size": 2970,
-      "sha256": "f59683ac40a62935b0b445f55dc310223c8f26177c709fa6b5b98c92ccedce9d"
+      "size": 5013,
+      "sha256": "508e048f47b1efaa6c48865ae26a3452875b1224ae7b5a92a8f87cc07a214dd0"
     },
     {
       "path": "shared-customer-tax.js",

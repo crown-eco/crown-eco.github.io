@@ -10,7 +10,7 @@
 <script src="./shared-gas-call.js?v=20260930-gap-v1"></script>
 <script src="./shared-cloud-call.js"></script>
 <script src="./shared-screen-latency.js?v=20261124-order-async-v1"></script>
-<script src="./shared-consent-photo.js?v=20260925-1"></script>
+<script src="./shared-consent-photo.js?v=20261125-1"></script>
 <script>
   window.RECAPTCHA_SITE_KEY = '6Lc6D6otAAAAADVD1SF958DQkj86yw0N3yUmZA0b';
 </script>
@@ -1411,11 +1411,33 @@ function applyConsentPhotoPolicy_(response) {
   requireConsentPhoto_();
 }
 function compressConsentPhoto_(file) { return window.ECOPITA_CONSENT_PHOTO.compress(file); }
+function consentPhotoStageUrl_() {
+  if (window.CONSENT_PHOTO_CLOUD_STAGE !== true || !window.CONSENT_PHOTO_STAGE_BASE_URL) return null;
+  try {
+    var base = new URL(window.CONSENT_PHOTO_STAGE_BASE_URL);
+    if (base.protocol === 'https:' && !base.username && !base.password &&
+        base.pathname === '/' && !base.search && !base.hash) return new URL('/v1/consent-photo/stage', base).href;
+  } catch (_) {}
+  return null;
+}
 function selectConsentPhoto_(input) {
+  var url = consentPhotoStageUrl_();
+  var token = window.ECOPITA_SESSION?.token;
+  if (input.files && input.files[0]) consentPhotoState_.staged = null;
   return window.ECOPITA_CONSENT_PHOTO.select(consentPhotoState_, input, {
     preview:document.getElementById('consentPhotoPreview'),
     retake:document.getElementById('consentPhotoRetake'),
     status:consentStatus_,
+    stage:url && token && async function(photo, selection) {
+      var current = function() {
+        return consentPhotoState_.selection === selection &&
+          window.ECOPITA_SESSION?.token === token && consentPhotoStageUrl_() === url;
+      };
+      var result = await window.ECOPITA_CONSENT_PHOTO.stage(url, token, photo, current);
+      if (!current()) return;
+      if (result.photo_id) consentPhotoState_.staged = {url:url,token:token,result:result};
+      if (result.message) consentStatus_(result.message);
+    },
     ready:function(ready) { document.getElementById('consentPhotoContinue').disabled = !ready; }
   }, compressConsentPhoto_);
 }
@@ -1437,7 +1459,13 @@ function consentAttachOrder_(payload) {
   var fingerprint = JSON.stringify(identity);
   if (!consentPhotoState_.attempt || consentPhotoState_.attempt.fingerprint !== fingerprint) consentPhotoState_.attempt = {fingerprint:fingerprint,contractId:payload.contract_id};
   payload.contract_id = consentPhotoState_.attempt.contractId;
-  if (consentPhotoState_.photo) payload.consent_photo = consentPhotoState_.photo;
+  var staged = consentPhotoState_.staged;
+  if (staged && staged.url === consentPhotoStageUrl_() && staged.token === window.ECOPITA_SESSION?.token) {
+    payload.photo_id = staged.result.photo_id;
+    payload.photo_nonce = staged.result.photo_nonce;
+  } else {
+    payload.consent_photo = consentPhotoState_.photo;
+  }
 }
 
 // 承諾書サイン確認オーバーレイ（毎回必須、永続化禁止。サイン取り忘れ事故防止）
@@ -2423,7 +2451,17 @@ async function doSubmit() {
       if (result.reason === 'consent_photo_required') {
         requireConsentPhoto_();
       }
-      alert('送信エラー: ' + (result.error || '送信に失敗しました'));
+      if (payload.photo_id) {
+        var missing = (result.reason || result.error_code) === 'consent_photo_missing';
+        if (missing) {
+          consentPhotoState_.staged = null;
+          consentPhotoState_.photo = null;
+          requireConsentPhoto_();
+        }
+        alert(missing ? '写真を送り直してください' : '送信できませんでした。管理者に連絡してください');
+      } else {
+        alert('送信エラー: ' + (result.error || '送信に失敗しました'));
+      }
       btn.disabled = false; btn.textContent = '上記に同意して送信';
       return;
     }
@@ -2432,7 +2470,7 @@ async function doSubmit() {
     btn.textContent = '受付状況を確認しています…';
     var landed = await _confirmOrderLanding_(payload, landingBaseline);
     if (!landed) {
-      alert(gasCallErrorMessage(e));
+      alert(payload.photo_id ? '送信できませんでした。管理者に連絡してください' : gasCallErrorMessage(e));
       btn.disabled = false; btn.textContent = '上記に同意して送信';
       return;
     }
@@ -2458,6 +2496,11 @@ async function doSubmit() {
   // サーバが明示的に ok:false を返した時のみ管理者通報する。
   var asyncPayload = Object.assign({}, payload, { form_type: 'order_async' });
   delete asyncPayload.consent_photo;
+  delete asyncPayload.photo_id;
+  delete asyncPayload.photo_nonce;
+  delete payload.photo_id;
+  delete payload.photo_nonce;
+  consentPhotoState_.staged = null;
   delete payload.consent_photo;
   consentPhotoState_.photo = null;
   consentPhotoState_.attempt = null;

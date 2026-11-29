@@ -48,6 +48,7 @@ async function select(state, input, ui, compressor) {
     ui.preview.style.display = 'block';
     ui.retake.style.display = '';
     ui.status('文字と署名が読めることをご確認ください。');
+    if (ui.stage) await ui.stage(photo, selection);
   } catch (_) {
     if (selection !== state.selection) return;
     ui.status(state.photo ? 'この写真は読み込めませんでした。前の写真は残っています。写真を選び直してください。' : 'この写真は読み込めませんでした。JPEGなど別の写真を選ぶか、撮り直してください。');
@@ -57,5 +58,43 @@ async function select(state, input, ui, compressor) {
     }
   }
 }
-root.ECOPITA_CONSENT_PHOTO = { compress:compress, select:select };
+async function stage(url, token, photo, current) {
+  var start = root.performance.now(), result = 'failure', quota = false, busy = false;
+  try {
+    for (var attempt = 0; attempt < 3 && current(); attempt++) {
+      var response = await root.fetch(url, {
+        method:'POST', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(10000),
+        headers:{'Content-Type':'application/json','X-Ecopita-Session':token},
+        body:JSON.stringify({mime:photo.mime,data:photo.data})
+      });
+      if (response.status === 401) { result = 'fallback_401'; return {}; }
+      var body;
+      try { body = await response.json(); } catch (_) {}
+      if (!current()) return {};
+      if (response.ok && body?.ok === true &&
+          typeof body.photo_id === 'string' && body.photo_id &&
+          typeof body.photo_nonce === 'string' && body.photo_nonce) {
+        result = 'success';
+        return {photo_id:body.photo_id,photo_nonce:body.photo_nonce};
+      }
+      quota = quota || response.status === 429;
+      busy = busy || (response.status === 503 && body?.error_code === 'photo_busy');
+      var wait = body?.retry_after_ms;
+      if ((response.status === 429 || response.status === 503) && attempt < 2 &&
+          Number.isSafeInteger(wait) && wait >= 0 && wait <= 2147483647) {
+        await new Promise(function(resolve) { root.setTimeout(resolve, wait); });
+        continue;
+      }
+      if (response.status === 503) { result = 'fallback_503'; return {}; }
+      if (response.status === 429) result = 'quota';
+      return {message: response.status === 403 ? '送信できませんでした。管理者に連絡してください' : '写真を送り直してください'};
+    }
+    return {};
+  } catch (_) {
+    return {message:'写真を送り直してください'};
+  } finally {
+    try { root.performance.measure('consent_photo_stage', {start:start,end:root.performance.now(),detail:{result:result,quota:quota,busy:busy}}); } catch (_) {}
+  }
+}
+root.ECOPITA_CONSENT_PHOTO = { compress:compress, select:select, stage:stage };
 })(window);
