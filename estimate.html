@@ -274,7 +274,7 @@ input[type="date"]{width:100%;max-width:100%;box-sizing:border-box;-webkit-appea
     <!-- 担当者番号（セッションから自動取得） -->
     <input type="hidden" id="staff_id">
       <div class="field">
-        <label>案件取得日</label>
+        <label id="visit_date_label">契約日</label>
         <input type="date" id="visit_date">
       </div>
 
@@ -2222,6 +2222,7 @@ function onPrefixChange() {
 
   var _statusRadio = document.querySelector('input[name="contract_status"][value="完工"]');
   if (_statusRadio) _statusRadio.checked = true;
+  syncVisitDateLabel_();
 
   var _workRadio = document.querySelector('input[name="manual_work_type"][value="診断"]');
   if (_workRadio) _workRadio.checked = true;
@@ -2540,7 +2541,7 @@ function syncManualInputs() {
 
 })();
 
-// 案件取得日デフォルト：今日
+// 日付の欄（完工は「契約日」・ほかは「案件取得日」）のデフォルト：今日
 document.getElementById('visit_date').value = toLocalYMD(new Date());
 
 // 見積り有効期限デフォルト（30日後）
@@ -3336,8 +3337,16 @@ function getEffectiveStatus() {
   return raw;
 }
 
+// 日付の欄の名前: 完工（紙伝票・請求書）のときは「契約日」、ほかは「案件取得日」。送る値 visit_date は同じ
+function syncVisitDateLabel_() {
+  var checked = document.querySelector('input[name="contract_status"]:checked');
+  var label = document.getElementById('visit_date_label');
+  if (label) label.textContent = (checked && checked.value === '完工') ? '契約日' : '案件取得日';
+}
+
 function onStatusChange() {
   setTimeout(() => {
+    syncVisitDateLabel_();
     const status = getEffectiveStatus();
     const isKankouPlain = (status === '完工');
     const isKankouInv = (status === '完工（請求書あり）');
@@ -3928,7 +3937,7 @@ function showSubmitPreview(p, status) {
   h += '<div style="padding:8px 0;border-bottom:1px solid #eee"><b>お客様名:</b> ' + custLabelEst + '</div>';
   if (p.email) h += '<div style="padding:8px 0;border-bottom:1px solid #eee"><b>メール:</b> ' + escHtml_(p.email) + '</div>';
   if (p.equipment) h += '<div style="padding:8px 0;border-bottom:1px solid #eee"><b>機器:</b> ' + escHtml_(p.equipment) + '</div>';
-  if (p.visit_date) h += '<div style="padding:8px 0;border-bottom:1px solid #eee"><b>案件取得日:</b> ' + escHtml_(p.visit_date) + '</div>';
+  if (p.visit_date) h += '<div style="padding:8px 0;border-bottom:1px solid #eee"><b>' + ((status === '完工' || status === '完工（請求書あり）') ? '契約日' : '案件取得日') + ':</b> ' + escHtml_(p.visit_date) + '</div>';
 
   if (status === '完工') {
     h += '<div style="padding:8px 0;border-bottom:1px solid #eee"><b>売上（税込）:</b> <span style="color:#2e7d32;font-weight:700">' + fmtYen(p.today_total) + '</span></div>';
