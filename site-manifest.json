@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "site": "crown",
-  "source_commit": "d02b1dc0ddea182aa14c988bae1f3331f0605358",
+  "source_commit": "3ded37c2cc48fa0375caaab64bbbc01648605c4a",
   "excluded": [
     ".git",
     "woff-test",
@@ -61,8 +61,8 @@
     },
     {
       "path": "estimate.html",
-      "size": 268549,
-      "sha256": "719d48865df6828fa1e7896d7d2fee414a8a083c7cd883d1fbd8f2dad9070dc2"
+      "size": 269270,
+      "sha256": "44a4e0754604883ce710fe3656b5ee08cc4bf2d5c263eff1b3466dad359e55c4"
     },
     {
       "path": "expense.html",

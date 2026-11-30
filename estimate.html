@@ -1734,6 +1734,14 @@ async function reportRecoverPending_(caseId) {
     : '前回の送信結果を確認できませんでした。もう一度送信ボタンを押してください。');
   if (!reportSamePendingIdentity_(pending.payload) || typeof document !== 'undefined' && reportAttachmentCase_() !== caseId) throw new Error('送信情報が変更されました。前回の送信結果を確認してください。');
   if (reportRememberIntake_(pending.payload, response)) return reportPendingSafePayload_(pending.payload);
+  // 2026-11-30: a sent record older than 48 hours is dropped only after the server says nothing was
+  // received and a new start is allowed. The current form is then sent as a new report; the stale
+  // payload is never restored (it blocked a 10/16 report until 11/30 because its photo could not match).
+  if (!unsentWithoutNonce && pending.sent && !pending.intake_id && response.found === false && response.can_start_new === true
+      && Date.now() - Number(pending.saved_at_ms || 0) > REPORT_PENDING_MAX_AGE_MS_) {
+    if (!reportClearPendingSubmission_(pending.payload, Date.now())) throw new Error('送信情報が変更されました。前回の送信結果を確認してください。');
+    return null;
+  }
   if (unsentWithoutNonce && response.found === false && response.can_start_new === true) {
     if (reportAttachmentUi_.caseId === caseId && !reportAttachmentUi_.photoBusy && reportAttachmentUi_.photo) return null;
     throw new Error('紙伝票の写真を選び直してください。');
