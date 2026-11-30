@@ -1201,26 +1201,30 @@ function reportMarkPendingSent_(payload) {
     delete fixed.confirm_new_report; delete incoming.confirm_new_report;
     if (JSON.stringify(fixed) !== JSON.stringify(incoming)) throw new Error('再送する内容が前回と異なります。運営に連絡してください。');
   }
+  var firstAttempt = !envelope.sent;
+  envelope.send_attempt_id = reportSubmissionUuid_();
   envelope.payload = payload;
   envelope.sent = true;
   reportSavePendingEnvelope_(envelope);
   var staged = reportStagedPhoto_(payload);
   if (staged) reportStagedPhotoNonceMemory_[payload.report_submission_token] = {photoId:staged.photo_id,nonce:staged.photo_nonce};
+  return firstAttempt ? envelope.send_attempt_id : null;
 }
 
-function reportClearPendingSubmission_(payload, nowMs) {
+function reportClearPendingSubmission_(payload, nowMs, rejectedAttemptId) {
   var caseId = String((payload && payload.case_id) || '').trim();
   if (!caseId) return false;
   var key = reportPendingStorageKey_(caseId);
   var current = reportReadPendingSubmission_(caseId, Number(nowMs == null ? Date.now() : nowMs));
   if (!current) return false;
+  if (rejectedAttemptId && (current.intake_id || current.send_attempt_id !== rejectedAttemptId)) return false;
   if (String(current.payload.report_submission_at || '') !== String(payload.report_submission_at || '')
       || String(current.payload.report_submission_token || '') !== String(payload.report_submission_token || '')) {
     return false;
   }
+  try { localStorage.removeItem(key); } catch (e) { if (rejectedAttemptId) return false; }
   delete window._reportPendingSubmissionMemory[key];
   delete reportStagedPhotoNonceMemory_[payload.report_submission_token];
-  try { localStorage.removeItem(key); } catch (e) {}
   return true;
 }
 
@@ -1710,6 +1714,8 @@ document.addEventListener('visibilitychange', function() {
 document.addEventListener('DOMContentLoaded', function() { reportAutoRecoverPending_(); }, {once:true});
 }
 
+var REPORT_CASE_OWNER_MISMATCH_MESSAGE_ = 'この案件の担当として登録されていません。運営に連絡してください。';
+
 async function reportRecoverPending_(caseId) {
   var pending = reportReadPendingSubmission_(caseId, Date.now());
   var staged = pending && reportStagedPhoto_(pending.payload);
@@ -1728,6 +1734,9 @@ async function reportRecoverPending_(caseId) {
   } catch (error) {
     if (unsentWithoutNonce) throw new Error('写真の受付状況を確認できません。再送せず、運営に連絡してください。');
     throw error;
+  }
+  if (response && response.ok === false && response.reason === 'case_owner_mismatch') {
+    throw new Error(REPORT_CASE_OWNER_MISMATCH_MESSAGE_);
   }
   if (!response || response.ok !== true) throw new Error(unsentWithoutNonce
     ? '写真の受付状況を確認できません。再送せず、運営に連絡してください。'
@@ -4114,7 +4123,7 @@ async function confirmSend() {
   // Phase 1: スプレッドシート書き込み（同期）
   var syncResult = {};
   try {
-    reportMarkPendingSent_(payload);
+    var firstAttemptId = reportMarkPendingSent_(payload);
     var resp = await gasDiagnosticFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify(payload) });
     syncResult = await resp.json();
     if (syncResult && syncResult.ok === false && syncResult.reason === 'recent_report_exists' && syncResult.recent) {
@@ -4127,12 +4136,31 @@ async function confirmSend() {
         return;
       }
       payload.confirm_new_report = true;
-      reportMarkPendingSent_(payload);
+      firstAttemptId = reportMarkPendingSent_(payload);
       btnC.textContent = '登録中...';
       resp = await gasDiagnosticFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify(payload) });
       syncResult = await resp.json();
     }
     if (!syncResult.ok) {
+      // A session refusal keeps the record so the form can be restored after the user logs in again.
+      if (syncResult.ok === false && syncResult.nothing_received === true && syncResult.reason !== 'session_invalid'
+          && !syncResult.accepted_pending && !syncResult.intake_id && !syncResult.intake_state
+          && !syncResult.found && !syncResult.can_retry) {
+        // A refusal of this POST cannot resolve an earlier unconfirmed POST.
+        if (firstAttemptId && reportClearPendingSubmission_(payload, Date.now(), firstAttemptId)) {
+          window._pendingPayload = null;
+          hidePreview();
+        }
+        var rejectionMessage = syncResult.reason === 'case_owner_mismatch'
+          ? REPORT_CASE_OWNER_MISMATCH_MESSAGE_
+          : (syncResult.error ? '送信エラー: ' + syncResult.error : '送信を受け付けられませんでした。入力内容や権限を確認してください。');
+        var rejectionNotice = document.getElementById('report_pending_notice');
+        rejectionNotice.classList.remove('hidden');
+        rejectionNotice.textContent = rejectionMessage;
+        btnC.disabled = false; btnC.textContent = '送信する';
+        alert(rejectionMessage);
+        return;
+      }
       var replacementPayload = reportReplacePendingSubmission_(payload, syncResult, false);
       var submissionNotice = document.getElementById('report_pending_notice');
       submissionNotice.classList.remove('hidden');
