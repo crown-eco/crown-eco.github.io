@@ -417,6 +417,7 @@ async function bootstrap(){
 }
 
 async function reload(){
+  if(currentData===null)return bootstrap();
   var screenTiming_ = window.ECOPITA_SCREEN_LATENCY ? window.ECOPITA_SCREEN_LATENCY.begin() : null;
   try {
   if(!token||busy)return;var s=++seq;latest=s;setBusy(true);document.getElementById('loading').classList.add('on');document.getElementById('appErr').textContent='';
@@ -425,6 +426,7 @@ async function reload(){
     var r=await callApi({action:'changeDate',sessionToken:token,startDate:document.getElementById('startDate').value,targetStaffId:target,ua:ua,previewAs:previewAs||''});
     if(s!==latest)return;document.getElementById('loading').classList.remove('on');setBusy(false);
     if(!r||!r.ok){handleErr(r&&r.error);return}
+    if(currentData===null)return;
     currentData.weeks=r.weeks;currentData.referrees=r.referrees;currentData.referralReward=r.referralReward;currentData.careerReward=r.careerReward||null;
     currentData.read_source=r.read_source;currentData.snapshot_as_of=r.snapshot_as_of;
     if(r.groupReward)currentData=r;
@@ -640,7 +642,7 @@ function handleErr(msg){msg=msg||'エラー';
     document.getElementById('appErr').textContent=msg;return;
   }
   if(msg==='unavailable'){location.replace(window.ECOPITA_SITE.baseUrl + '/portal.html');return}
-  if(msg==='TARGET_ACCESS_REVOKED'){viewStaffId=myStaffId;reload();return;}
+  if(msg==='TARGET_ACCESS_REVOKED'&&currentData!==null){viewStaffId=myStaffId;reload();return;}
   if(msg.indexOf('再ログイン')!==-1||msg.indexOf('セッション')!==-1||msg.indexOf('期限')!==-1){toast(msg);setTimeout(resetLogin,1200);return}
   document.getElementById('appErr').textContent=msg}
 
