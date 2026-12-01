@@ -62,6 +62,45 @@
     'company_dashboard', 'company_dashboard_graph', 'company_dashboard_advconfirm'];
   var READ_RETRY_MESSAGE = '返事が届かなかったので取り直しています…';
   var READ_FINAL_MESSAGE = '数分待ってからもう一度開いてください';
+  var FORM_BEACON_URL = 'https://portal-shadow-mhfanijn6a-an.a.run.app/v1/form-observe';
+  var formBeaconSent = 0;
+
+  function prepareFormBeacon(operation, readPayload) {
+    try {
+      var config = root.ECOPITA_FORM_BEACON;
+      if (!config || config.enabled !== true ||
+          (operation !== 'lookup' && operation !== 'duplicate_guard_lookup' && operation !== 'report_attachment_status')) return null;
+      var limit = config.limit;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20 || formBeaconSent >= limit) return null;
+      if (config.mode !== 'pilot') {
+        var rate = config.rate === undefined ? 0.01 : config.rate;
+        if (config.mode !== 'sample' || typeof rate !== 'number' || !(rate > 0 && rate <= 0.01) ||
+            Math.random() >= rate) return null;
+      }
+      var payload = readPayload();
+      if (operation === 'report_attachment_status' && payload.route !== 'report') return null;
+      var token = root.ECOPITA_SESSION && root.ECOPITA_SESSION.token;
+      if (typeof token !== 'string' || !/^[A-Za-z0-9._~-]{1,4096}$/.test(token) ||
+          (payload.sessionToken && payload.sessionToken !== token) ||
+          !root.crypto || typeof root.crypto.randomUUID !== 'function') return null;
+      return function() {
+        try {
+          if (config !== root.ECOPITA_FORM_BEACON || config.enabled !== true || formBeaconSent >= limit ||
+              !root.ECOPITA_SESSION || root.ECOPITA_SESSION.token !== token) return;
+          var id = root.crypto.randomUUID();
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return;
+          var body = JSON.stringify({ id: id, operation: operation });
+          if (body.length > 2048) return;
+          formBeaconSent++;
+          Promise.resolve(root.fetch(FORM_BEACON_URL, {
+            method: 'POST', body: body, headers: { Authorization: 'Bearer ' + token },
+            credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', keepalive: true
+          })).catch(function() {});
+        } catch (ignored) {}
+      };
+    } catch (ignored) { return null; }
+  }
+
   var readInflight = new Map();
   var credentialIds = new Map();
   var objectIds = new WeakMap();
@@ -171,6 +210,7 @@
       return existing.promise.then(readResponse);
     }
     var entry = { listeners: [listener], message: '', promise: null };
+    var beacon = prepareFormBeacon(descriptor.route, function() { return JSON.parse(request.body); });
     var started = now();
     var deadline = started + 75000;
     var controller = typeof (opts.AbortControllerImpl || root.AbortController) === 'function'
@@ -225,6 +265,7 @@
             })());
             outcome = record.businessOk ? 'ok' : 'business_error';
             notify('');
+            if (beacon) beacon();
             return record;
           } catch (error) {
             if (expired || now() >= deadline || (error && error.code === 'GAS_READ_ABORTED')) throw error;
@@ -425,6 +466,7 @@
         var data = requestResult.data;
         if (!data || data.code !== P1_SF_BUSY_CODE || data.ok !== false) {
           setP1SfLookupState(payload, null);
+          if (data && deps.beacon) deps.beacon();
           return data;
         }
 
@@ -467,6 +509,7 @@
     }
     var key = mode === 'lookup' ? describeReadRequest(url, { method: 'POST', body: JSON.stringify(payload) }).key + ':' + opaqueIdentity(fetchFn) : '';
     if (key && inflightLookups.has(key)) return inflightLookups.get(key);
+    var beacon = isP1Sf ? prepareFormBeacon(payload.form_type, function() { return payload; }) : null;
 
     var operation = (async function() {
       if (isP1Sf) {
@@ -478,7 +521,8 @@
           onStatus: onStatus,
           randomFn: opts.randomFn || Math.random,
           nowFn: opts.nowFn || Date.now,
-          AbortControllerImpl: opts.AbortControllerImpl === undefined ? root.AbortController : opts.AbortControllerImpl
+          AbortControllerImpl: opts.AbortControllerImpl === undefined ? root.AbortController : opts.AbortControllerImpl,
+          beacon: beacon
         });
       }
 
