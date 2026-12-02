@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "site": "crown",
-  "source_commit": "8bd85459bc96b89c456dae7478368112b8871cf9",
+  "source_commit": "6528ff8bf0be19986730d8ec76f61fa78406ef6d",
   "excluded": [
     ".git",
     "woff-test",
@@ -181,8 +181,8 @@
     },
     {
       "path": "shared-site-config.js",
-      "size": 7151,
-      "sha256": "08e083eabb537048ffa8fbd936cbea7be594022b48a9b6ded2bc40388fbccd1d"
+      "size": 7338,
+      "sha256": "532ce3b14d10e204ee4faa36d0f774e8e484883cf0b0fc82f1a7d63fab8b424d"
     },
     {
       "path": "write-async-status.js",
