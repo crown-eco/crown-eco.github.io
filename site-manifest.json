@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "site": "crown",
-  "source_commit": "448bcff087ec8294c912f3ae40c79c2e6b0a4f8e",
+  "source_commit": "8bd85459bc96b89c456dae7478368112b8871cf9",
   "excluded": [
     ".git",
     "woff-test",
@@ -131,8 +131,8 @@
     },
     {
       "path": "reward.html",
-      "size": 53177,
-      "sha256": "3881c3d26b613f27ec6db38564d038a84da0ae76ae91c065eddaebf80c64cdc0"
+      "size": 53427,
+      "sha256": "8b0145f5c713dda37b671446e5c36c72760b9262848d51540dfb4a38282ea090"
     },
     {
       "path": "shared-auth.js",
