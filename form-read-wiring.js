@@ -1,0 +1,74 @@
+(function (root) {
+  'use strict';
+  const site = root.ECOPITA_FORM_READ_SITE, f5 = root.SharedCloudCall;
+  if (!site || !f5 || !['main','site_2','site_3'].includes(site.siteSlot)) return;
+  try { if (new URL(site.baseUrl).protocol !== 'https:') return; } catch (_) { return; }
+  const page = root.location.pathname.split('/').pop();
+  const operationForPage = { 'quote.html':'quote_lookup', 'reserve.html':'reserve_lookup', 'receipt.html':'receipt_lookup' };
+  const orderOps = ['lookup','duplicate_guard_lookup','staff_lookup','staff_flags'];
+  const allowed = new Set(['unsupported','material_stale','timeout','temporary_5xx','stage_off']);
+  const ids = new Map();
+  const original = /(?:^|[^\p{L}\p{N}])(?:AC|AR|ES|AP|AT|GP|AG)\s*[-_]?\s*\d{4,}/iu;
+  let previousToken, clearSession = () => ids.clear();
+  function context() {
+    const session = root.ECOPITA_SESSION;
+    if (previousToken !== session?.token) {
+      previousToken = session?.token;
+      clearSession();
+    }
+    const expiry = Number(session?.expiresAt) || Date.parse(session?.expiresAt);
+    if (!session?.token || !session.staffId || !(expiry > Date.now())) return null;
+    return {token:session.token,actor:String(session.staffId),site:site.siteSlot,scope:'form',epoch:String(expiry),authVersion:1,conditionKey:page};
+  }
+  async function request(url, init) {
+    const target = new URL(url), operation = target.pathname.split('/').pop();
+    if (target.origin !== new URL(site.baseUrl).origin || !init.signal || init.signal.aborted) throw Error('configuration');
+    const headers = new Headers(init.headers), id = headers.get('x-request-id');
+    if (headers.get('authorization') !== 'Bearer '+context()?.token || !id || ids.size >= 64) throw Error('configuration');
+    ids.set(id,operation);
+    init.signal.addEventListener('abort',()=>ids.delete(id),{once:true});
+    const response=await root.fetch(url,init);
+    return {status:response.status,ok:response.ok,async json(){
+      const body=await response.json();
+      if(body?.control&&(body.control.request_id!==id||body.control.site!==site.siteSlot||body.control.operation!==operation))throw Error('control_unknown');
+      return body;
+    }};
+  }
+  function control(ctx, evidence) {
+    const id=evidence?.request_id;
+    const operation=ids.get(id);
+    if(!operation||evidence.site!==ctx.site||evidence.operation!==operation)return false;
+    ids.delete(id);
+    return true;
+  }
+  function fallbackPermit(ctx, _op, reason) {
+    const current = context();
+    const valid = !!current && current.token===ctx.token && current.actor===ctx.actor && current.epoch===ctx.epoch && allowed.has(reason);
+    return {sessionCurrent:valid,controlCurrent:valid,compatibleValidator:valid};
+  }
+  function relogin() {
+    const login=new URL('./login.html',root.location.href);
+    login.searchParams.set('redirect',root.location.href);
+    root.location.href=login.href;
+  }
+  const io={fetch:request,context,control,fallbackPermit,clearCache:()=>ids.clear(),relogin};
+  const config={baseUrl:site.baseUrl,siteSlot:site.siteSlot,timeoutMs:site.timeoutMs};
+  if(page==='index.html'||page===''){
+    root.ECOPITA_ORDER_PRE_READ={enabled:Object.fromEntries(orderOps.map(op=>[op,op!=='staff_flags'&&site.enabled?.[op]===true])),config,io};
+  }else if(operationForPage[page]&&root.S2FormRead){
+    const enabled=operationForPage[page];
+    root.ECOPITA_FORM_SESSION_READ={async read(operation,caseId){
+      if(operation!==enabled||site.enabled?.[operation]!==true)return null;
+      if(operation==='quote_lookup'&&new URL(root.location.href).searchParams.has('report_id'))return null;
+      let delegate=false;
+      const start=context();
+      const one=root.S2FormRead.create({f5,config:{...config,enabled:{[operation]:true}},...io,
+        gasCall(){delegate=true;throw Error('delegate_to_existing_page');},gasFetch:request,
+        permitDto(dto,{caseId:expected}){return !original.test(JSON.stringify(dto))&&(!dto.case_id||dto.case_id===expected);}
+      });
+      try {return await one.read(operation,caseId);}
+      catch(error){const current=context();if(delegate&&start&&current?.token===start.token&&current?.epoch===start.epoch)return null;throw error;}
+    }};
+  }
+  root.addEventListener?.('storage',event=>{if(event.key==='ecopita_session')clearSession();});
+})(window);

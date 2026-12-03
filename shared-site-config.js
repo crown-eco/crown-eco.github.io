@@ -1,4 +1,5 @@
 window.ECOPITA_SITE = {"group":"crown","baseUrl":"https://crown-eco.github.io"};
+// 既定OFF。設定例 window.ECOPITA_FORM_READ_SITE = {baseUrl:'https://example.invalid',siteSlot:'main',timeoutMs:5000,enabled:{staff_lookup:false}};
 
 // Site identity is a display hint; the server independently authorizes every group read.
 (function(root) {
