@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "site": "crown",
-  "source_commit": "e83a14600b7456aaddda4d1fbd6de625d3abc4b4",
+  "source_commit": "4b1c1e5040f2e20ae332e079e33cf6e953baee44",
   "excluded": [
     ".git",
     "woff-test",
@@ -91,13 +91,18 @@
     },
     {
       "path": "index.html",
-      "size": 174447,
-      "sha256": "d353e3be19276edfb78d0ee70c53d42d1de394e9c4b588ca0ebce372fcf6d2c8"
+      "size": 176432,
+      "sha256": "4ff710fb6c90268156003bc303ef20062129f4d253dc0e4717d32ef04e2379ec"
     },
     {
       "path": "invoice.html",
       "size": 76423,
       "sha256": "3fea9686335e82c8df7a659ed791cfd97eb4d25e6013026d0dda63b1e685e074"
+    },
+    {
+      "path": "kanri-fix/index.html",
+      "size": 6467,
+      "sha256": "004f49b328a185a07dd11b392e30281b667c80c8c1ce315aa0cbd22fd2fa247f"
     },
     {
       "path": "login.html",

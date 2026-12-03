@@ -497,8 +497,16 @@ body { font-family:'Noto Sans JP',sans-serif; background:var(--bg); color:var(--
           <label class="symptom-label"><input type="checkbox" name="symptom" value="水漏れしている">水漏れ<br>している</label>
           <label class="symptom-label"><input type="checkbox" name="symptom" value="電源が入らない">電源が<br>入らない</label>
           <label class="symptom-label"><input type="checkbox" name="symptom" value="異音・においがする">異音・におい<br>がする</label>
-          <label class="symptom-label"><input type="checkbox" name="symptom" value="ランプが点滅">ランプが<br>点滅</label>
+          <label class="symptom-label"><input type="checkbox" name="symptom" value="ランプが点滅" onchange="onLampSymptomChange_()">ランプが<br>点滅</label>
           <label class="symptom-label"><input type="checkbox" name="symptom" value="その他" onchange="document.getElementById('symptom_other_area').style.display=this.checked?'block':'none'">その他</label>
+        </div>
+        <div id="symptom_lamp_area" style="display:none;margin-top:8px">
+          <div style="font-size:.9rem;font-weight:700;margin-bottom:6px">点滅しているランプ（任意・複数可）</div>
+          <div class="symptom-grid">
+            <label class="symptom-label"><input type="checkbox" name="symptom_lamp" value="運転">運転</label>
+            <label class="symptom-label"><input type="checkbox" name="symptom_lamp" value="タイマー">タイマー</label>
+            <label class="symptom-label"><input type="checkbox" name="symptom_lamp" value="クリーン">クリーン</label>
+          </div>
         </div>
         <div id="symptom_other_area" style="display:none;margin-top:8px">
           <input type="text" id="symptom_other_text" placeholder="その他の症状を入力" style="width:100%;padding:10px;border:2px solid var(--border);border-radius:8px;font-size:1rem">
@@ -1174,6 +1182,7 @@ function clearHcAirconInputs_() {
   document.querySelectorAll('input[name="symptom"]').forEach(function(cb) { cb.checked = false; });
   var otherArea = document.getElementById('symptom_other_area'); if (otherArea) otherArea.style.display = 'none';
   var otherText = document.getElementById('symptom_other_text'); if (otherText) otherText.value = '';
+  resetLampSymptom_();
   var dr = document.querySelector('input[name="order_type"][value="原因究明作業"]'); if (dr) dr.checked = true;
   document.querySelectorAll('.repair-item-row').forEach(function(row) {
     row.querySelector('.count-num').textContent = '0';
@@ -1227,10 +1236,11 @@ function applyIndexWorkUI_() {
       '<label class="symptom-label"><input type="checkbox" name="symptom" value="水漏れしている">水漏れ<br>している</label>' +
       '<label class="symptom-label"><input type="checkbox" name="symptom" value="電源が入らない">電源が<br>入らない</label>' +
       '<label class="symptom-label"><input type="checkbox" name="symptom" value="異音・においがする">異音・におい<br>がする</label>' +
-      '<label class="symptom-label"><input type="checkbox" name="symptom" value="ランプが点滅">ランプが<br>点滅</label>' +
+      '<label class="symptom-label"><input type="checkbox" name="symptom" value="ランプが点滅" onchange="onLampSymptomChange_()">ランプが<br>点滅</label>' +
       '<label class="symptom-label"><input type="checkbox" name="symptom" value="その他" onchange="document.getElementById(\'symptom_other_area\').style.display=this.checked?\'block\':\'none\'">その他</label>';
     document.getElementById('symptom_other_area').style.display = 'none';
     document.getElementById('symptom_other_text').value = '';
+    resetLampSymptom_(prefix === 'EC');
   }
   const otg = document.getElementById('order_type_grid'), otf = document.getElementById('order_type_fixed');
   if (hcCleaning) {
@@ -1846,8 +1856,23 @@ function getSelectedRepairNames() {
   return items.length ? items.join('、') : '';
 }
 
+// 2026-12-04 川村さん「ランプ点滅を押した場合、運転、タイマー、クリーンを選べたら」＝エアコンのときだけ点滅ランプを選べる（任意）。
+var lampSymptomDisabled_ = false;
+function onLampSymptomChange_() {
+  var lamp = document.querySelector('input[name="symptom"][value="ランプが点滅"]');
+  var on = !!(lamp && lamp.checked) && !lampSymptomDisabled_;
+  document.getElementById('symptom_lamp_area').style.display = on ? 'block' : 'none';
+  if (!on) document.querySelectorAll('input[name="symptom_lamp"]').forEach(function(cb) { cb.checked = false; });
+}
+function resetLampSymptom_(disabled) {
+  if (disabled !== undefined) lampSymptomDisabled_ = !!disabled;
+  document.querySelectorAll('input[name="symptom_lamp"]').forEach(function(cb) { cb.checked = false; });
+  var area = document.getElementById('symptom_lamp_area'); if (area) area.style.display = 'none';
+}
 function getSymptoms() {
   var symptoms = Array.from(document.querySelectorAll('input[name="symptom"]:checked')).map(c => c.value);
+  var lamps = lampSymptomDisabled_ ? [] : Array.from(document.querySelectorAll('input[name="symptom_lamp"]:checked')).map(c => c.value);
+  if (lamps.length) symptoms = symptoms.map(function(s) { return s === 'ランプが点滅' ? 'ランプが点滅（' + lamps.join('・') + '）' : s; });
   var otherText = (document.getElementById('symptom_other_text') || {}).value || '';
   if (otherText.trim() && symptoms.indexOf('その他') > -1) {
     symptoms = symptoms.map(function(s) { return s === 'その他' ? 'その他（' + otherText.trim() + '）' : s; });
