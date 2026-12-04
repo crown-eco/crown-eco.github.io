@@ -1163,25 +1163,52 @@ function reportSavePendingEnvelope_(envelope) {
   return safe;
 }
 
-function reportPreparePendingSubmission_(payload, nowMs) {
+function reportBusinessSubmissionKey_(payload) {
+  var business = Object.assign({}, payload);
+  [
+    'sessionToken', 'report_submission_at', 'report_submission_token', 'report_submission_case_id',
+    'confirm_new_report', 'async_report_id', 'async_uriage_error', 'report_attachment_operation_id'
+  ].forEach(function(key) { delete business[key]; });
+  return JSON.stringify(business, function(key, value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(function(name) { return [name, value[name]]; }));
+  });
+}
+
+function reportPreparePendingSubmission_(payload, nowMs, previousSent) {
   var currentMs = Number(nowMs == null ? Date.now() : nowMs);
   var caseId = String((payload && payload.case_id) || '').trim();
   if (!payload || !caseId) return payload;
   var existing = reportReadPendingSubmission_(caseId, currentMs);
-  if (existing && existing.sent) throw new Error('前回の送信結果を確認してから、同じ内容を再送してください。');
-  if (existing) {
+  if (previousSent) {
+    if (!existing || !existing.sent || existing.intake_id || existing.payload.report_attachment ||
+        existing.send_attempt_id !== previousSent.send_attempt_id ||
+        existing.payload.report_submission_token !== previousSent.payload.report_submission_token ||
+        existing.payload.report_submission_at !== previousSent.payload.report_submission_at) {
+      throw new Error('送信情報が変更されました。入力はそのままに、もう一度送信ボタンを押してください。');
+    }
+    if (reportBusinessSubmissionKey_(existing.payload) === reportBusinessSubmissionKey_(payload)) {
+      return reportPendingSafePayload_(existing.payload);
+    }
+  } else if (existing && existing.sent) {
+    throw new Error('前回の送信結果を確認してから、同じ内容を再送してください。');
+  }
+  if (existing && !previousSent) {
     payload.report_submission_at = existing.payload.report_submission_at;
     payload.report_submission_token = existing.payload.report_submission_token;
   } else {
     var completedAnchor = reportCompletedIntakeAnchorMs_(caseId);
-    payload.report_submission_at = reportSubmissionJstStamp_(Math.max(currentMs, completedAnchor ? completedAnchor + 1000 : 0));
+    var anchorMs = Math.max(currentMs, completedAnchor ? completedAnchor + 1000 : 0);
+    var stamp = reportSubmissionJstStamp_(anchorMs);
+    if (previousSent && stamp === previousSent.payload.report_submission_at) stamp = reportSubmissionJstStamp_(anchorMs + 1000);
+    payload.report_submission_at = stamp;
     payload.report_submission_token = reportSubmissionUuid_();
   }
   payload.report_submission_case_id = caseId;
   var envelope = {
     version: 1,
     case_id: caseId,
-    saved_at_ms: existing ? existing.saved_at_ms : currentMs,
+    saved_at_ms: existing && !previousSent ? existing.saved_at_ms : currentMs,
     payload: payload,
     sent: false
   };
@@ -1716,7 +1743,8 @@ document.addEventListener('DOMContentLoaded', function() { reportAutoRecoverPend
 
 var REPORT_CASE_OWNER_MISMATCH_MESSAGE_ = 'この案件の担当として登録されていません。運営に連絡してください。';
 
-async function reportRecoverPending_(caseId) {
+var reportFormEdited_ = false;
+async function reportRecoverPending_(caseId, submitIntent) {
   var pending = reportReadPendingSubmission_(caseId, Date.now());
   var staged = pending && reportStagedPhoto_(pending.payload);
   var unsentWithoutNonce = staged && !pending.sent && !pending.intake_id && !reportStagedNonce_(pending.payload, staged);
@@ -1728,7 +1756,16 @@ async function reportRecoverPending_(caseId) {
   if (!pending || (!unsentWithoutNonce && !pending.sent && Date.now() - pending.saved_at_ms <= REPORT_PENDING_MAX_AGE_MS_)) return null;
   // Reservation/loss reports have no attachment receipt to query.
   if (!pending.payload.report_attachment) {
-    if (Date.now() - pending.saved_at_ms <= REPORT_PENDING_MAX_AGE_MS_) return reportPendingSafePayload_(pending.payload);
+    if (Date.now() - pending.saved_at_ms <= REPORT_PENDING_MAX_AGE_MS_) {
+      if (submitIntent && pending.sent && !pending.intake_id) {
+        if (submitIntent.edited) {
+          submitIntent.previousSent = pending;
+          return null;
+        }
+        submitIntent.showUnconfirmed = true;
+      }
+      return reportPendingSafePayload_(pending.payload);
+    }
     if (!reportClearPendingSubmission_(pending.payload) || reportReadPendingSubmission_(caseId, Date.now())) {
       throw new Error('前回の送信情報を解除できません。運営に連絡してください。');
     }
@@ -3540,16 +3577,31 @@ function getSelectedItems(prefix) {
   return items;
 }
 
+function reportTrackFormEdit_(event) {
+  var target = event.target;
+  if (!event.isTrusted || !target.closest || !target.closest('#main_view')) return;
+  if (event.type === 'click') {
+    if (!target.closest('.btn-reserve-sub,.btn-kankou-sub,.plus,.minus,button[onclick*="QtyChange("],button[onclick*="Coupon("],button[onclick*="Coupon2("],button[onclick*=".remove()"]')) return;
+  } else if (!target.matches('input:not([type="hidden"]),select,textarea') || target.closest('#manual_case_id_field')) {
+    return;
+  }
+  reportFormEdited_ = true;
+}
+['input', 'change', 'click'].forEach(function(type) {
+  document.addEventListener(type, reportTrackFormEdit_, true);
+});
+
 async function submitReport() {
   if (reportSendInFlight_) return;
   if (reportRecoveryPromise_ && await reportRecoveryPromise_) return;
   syncManualInputs();
+  var submitIntent = { edited: reportFormEdited_ };
 
   try {
-    var recoveredPayload = await reportRecoverPending_(reportAttachmentCase_());
+    var recoveredPayload = await reportRecoverPending_(reportAttachmentCase_(), submitIntent);
     if (recoveredPayload && recoveredPayload.report_recovered_done) return;
     if (recoveredPayload) {
-      reportShowPreparedPreview_(recoveredPayload);
+      reportShowPreparedPreview_(recoveredPayload, submitIntent.showUnconfirmed);
       return;
     }
   } catch (recoveryError) { alert(recoveryError.message); return; }
@@ -3827,7 +3879,7 @@ async function submitReport() {
     : (_manualEmailEl && _manualEmailEl.value.trim()) ? _manualEmailEl.value.trim() : P.email;
   P.email = _sendEmail;
 
-  const payload = {
+  let payload = {
     form_type: 'estimate',
     contract_status: status,
     case_id: P.case_id,
@@ -3900,7 +3952,8 @@ async function submitReport() {
     if (isKankou && !usesSavedInvoiceAmount && (!Number.isFinite(payload.today_total) || payload.today_total <= 0)) {
       throw new Error('完工のときは金額を入力してください');
     }
-    reportPreparePendingSubmission_(payload);
+    if (submitIntent.previousSent) payload = reportPreparePendingSubmission_(payload, Date.now(), submitIntent.previousSent);
+    else reportPreparePendingSubmission_(payload);
   } catch (attachmentError) {
     alert(attachmentError.message);
     btn.disabled = false; btn.textContent = '完了報告を送信'; return;
@@ -3911,7 +3964,7 @@ async function submitReport() {
   return;
 }
 
-function reportShowPreparedPreview_(payload) {
+function reportShowPreparedPreview_(payload, showUnconfirmed) {
   var status = payload.contract_status;
   var isKankouPlain = status === '完工', isKankouInv = status === '完工（請求書あり）';
   var isKankou = isKankouPlain || isKankouInv, isReserveEst = status === '予約（見積あり）';
@@ -3920,7 +3973,7 @@ function reportShowPreparedPreview_(payload) {
   window._pendingPayload = payload;
   window._pendingStatus = status;
   window._pendingFlags = { isKankou, isKankouPlain, isKankouInv, isReserveEst, isReserveNo, isReserveInv, isDiagEst, hasEstimate, isReserve };
-  showSubmitPreview(payload, status);
+  showSubmitPreview(payload, status, showUnconfirmed);
   return;
 }
 
@@ -3937,9 +3990,9 @@ function reportWarmAuth_() {
   } catch (_) {}
 }
 
-function showSubmitPreview(p, status) {
+function showSubmitPreview(p, status, showUnconfirmed) {
   var pendingIntake = reportReadPendingSubmission_(p.case_id, Date.now());
-  var h = '';
+  var h = showUnconfirmed ? '<p role="status">前回の送信の結果を確認できなかった内容です</p>' : '';
   var sLabel = status;
   var sColor = '#2196F3';
   if (status === '完工') sColor = '#2e7d32';
@@ -3995,6 +4048,7 @@ function showSubmitPreview(p, status) {
   }
 
   if (p.reserve_date) h += '<div style="padding:8px 0;border-bottom:1px solid #eee"><b>予約日:</b> ' + escHtml_(p.reserve_date) + (p.reserve_time_start ? ' ' + escHtml_(p.reserve_time_start) + '～' + escHtml_(p.reserve_time_end||'') : '') + '</div>';
+  if (p.cancel_reason) h += '<div style="padding:8px 0;border-bottom:1px solid #eee"><b>理由:</b> ' + escHtml_(p.cancel_reason) + '</div>';
   if (p.staff_memo) h += '<div style="padding:8px 0"><b>メモ:</b> ' + escHtml_(p.staff_memo) + '</div>';
 
   document.getElementById('preview_body').innerHTML = h;
