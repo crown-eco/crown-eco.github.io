@@ -1726,8 +1726,14 @@ async function reportRecoverPending_(caseId) {
     return replacement;
   }
   if (!pending || (!unsentWithoutNonce && !pending.sent && Date.now() - pending.saved_at_ms <= REPORT_PENDING_MAX_AGE_MS_)) return null;
-  // Reservation/loss reports keep their existing writer; no attachment receipt exists.
-  if (!pending.payload.report_attachment) return reportPendingSafePayload_(pending.payload);
+  // Reservation/loss reports have no attachment receipt to query.
+  if (!pending.payload.report_attachment) {
+    if (Date.now() - pending.saved_at_ms <= REPORT_PENDING_MAX_AGE_MS_) return reportPendingSafePayload_(pending.payload);
+    if (!reportClearPendingSubmission_(pending.payload) || reportReadPendingSubmission_(caseId, Date.now())) {
+      throw new Error('前回の送信情報を解除できません。運営に連絡してください。');
+    }
+    return null;
+  }
   var response;
   try {
     response = await reportAttachmentCall_({ form_type: 'report_attachment_status', case_id: caseId, route: 'report', client_submission_id: pending.payload.report_submission_token, report_submission_token: pending.payload.report_submission_token });

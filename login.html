@@ -197,6 +197,65 @@ window.addEventListener('pageshow', function(e) {
   if (e.persisted && (_busyOnPageHide || _currentScreen === '')) location.reload();
 });
 
+var _s6LoginRoute = 'gas';
+var _s6LegacySetup = false;
+
+async function s6LoginRequest_(gasUrl, gasOptions, payload) {
+  var pin = payload.action === 'login';
+  var cloudUrl = window.ECOPITA_LOGIN_CLOUD_URL;
+  if (pin) _s6LoginRoute = 'gas';
+  var route = _s6LegacySetup || pin ? 'gas' : _s6LoginRoute;
+
+  async function send(target, pass, setupReturn) {
+    if (target === 'gas') {
+      var gasRequest = gasOptions;
+      if (setupReturn) {
+        var gasPayload = JSON.parse(gasOptions.body);
+        gasPayload.s6Return = setupReturn;
+        gasRequest = Object.assign({}, gasOptions, {body: JSON.stringify(gasPayload)});
+      }
+      var response = await fetch(gasUrl, gasRequest);
+      var text = await response.text();
+      try { return JSON.parse(text); } catch (err) { throw new Error('サーバーからの応答が不正です。'); }
+    }
+    var parsed = new URL(cloudUrl);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+        parsed.search || parsed.hash) throw new Error();
+    var cloudPayload = Object.assign({}, payload);
+    delete cloudPayload.s6Pass;
+    if (pin) {
+      if (!pass || typeof pass !== 'object' || Array.isArray(pass)) throw new Error();
+      cloudPayload.s6Pass = pass;
+    }
+    var options = Object.assign({}, gasOptions, {
+      body: JSON.stringify(cloudPayload), redirect: 'error', credentials: 'omit'
+    });
+    try {
+      var response = await fetch(parsed.href, options);
+      if (!response.ok) throw new Error();
+      var body = JSON.parse(await response.text());
+      if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.ok !== 'boolean') throw new Error();
+      return body;
+    } catch (err) {
+      throw new Error();
+    }
+  }
+
+  var result = await send(route);
+  if (pin && !_s6LegacySetup && result && result.ok === false && result.reason === 'cloud_login') {
+    route = 'cloud';
+    result = await send(route, result.s6Pass);
+    if (result && result.ok === false && result.reason === 'legacy_login') {
+      if (!result.s6Return || typeof result.s6Return !== 'object' || Array.isArray(result.s6Return)) throw new Error();
+      _s6LegacySetup = true;
+      route = 'gas';
+      result = await send(route, undefined, result.s6Return);
+    }
+  }
+  if (pin) _s6LoginRoute = route;
+  return result;
+}
+
 async function callApi(payload, signal) {
   if (payload.action === 'login' || payload.action === 'totp_verify_login') {
     try {
@@ -220,6 +279,11 @@ async function callApi(payload, signal) {
   } else {
     var encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
     url += '?_portal_data=' + encodeURIComponent(encoded);
+  }
+  if (payload.action === 'login' || payload.action === 'totp_verify_login') {
+    if (window.ECOPITA_LOGIN_ROUTE === 'cloud' || window.ECOPITA_LOGIN_CLOUD_URL ||
+        _s6LoginRoute === 'cloud') return s6LoginRequest_(url, options, payload);
+    if (payload.action === 'login') _s6LoginRoute = 'gas';
   }
   var resp = await fetch(url, options);
   var text = await resp.text();
@@ -450,9 +514,10 @@ async function submitTotp() {
         document.getElementById('totpInput').value = '';
         return;
       }
+      var cloudTotp = action === 'totp_verify_login' && _s6LoginRoute === 'cloud';
       var msg = res.reason === 'busy' ? (res.error || 'ただいま混雑しています。しばらく待ってからもう一度お試しください。')
-        : res.reason === 'locked' ? 'ロックされました。' + (res.remainMin || 10) + '分後にお試しください。'
-        : res.reason === 'invalid' ? 'コードが違います。残り' + (res.remainTry || '?') + '回' : 'エラー（' + res.reason + '）';
+        : res.reason === 'locked' ? 'ロックされました。' + (cloudTotp ? '' : (res.remainMin || 10) + '分後にお試しください。')
+        : res.reason === 'invalid' ? 'コードが違います。' + (cloudTotp ? '' : '残り' + (res.remainTry || '?') + '回') : 'エラー（' + res.reason + '）';
       showErr_('totpError', msg);
       document.getElementById('totpInput').value = '';
       return;
@@ -462,7 +527,9 @@ async function submitTotp() {
     _ecopitaCanUseRm = res.canUseRm === true || _totpRole === 'admin';
     readLoginGroupContext_(res);
     _ecopitaCasePrefixes = Array.isArray(res.casePrefixes) ? res.casePrefixes : _ecopitaCasePrefixes;
-    completeLogin(res.token, _totpStaffId, _totpDisplayName, res.role || _totpRole || '');
+    var finalDisplayName = _s6LoginRoute === 'cloud' && typeof res.displayName === 'string'
+      ? res.displayName : _totpDisplayName;
+    completeLogin(res.token, _totpStaffId, finalDisplayName, res.role || _totpRole || '');
   } catch(e) {
     showErr_('totpError', '通信エラーが発生しました。');
   } finally {
