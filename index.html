@@ -499,6 +499,7 @@ body { font-family:'Noto Sans JP',sans-serif; background:var(--bg); color:var(--
           <label class="symptom-label"><input type="checkbox" name="symptom" value="異音・においがする">異音・におい<br>がする</label>
           <label class="symptom-label"><input type="checkbox" name="symptom" value="ランプが点滅" onchange="onLampSymptomChange_()">ランプが<br>点滅</label>
           <label class="symptom-label"><input type="checkbox" name="symptom" value="その他" onchange="document.getElementById('symptom_other_area').style.display=this.checked?'block':'none'">その他</label>
+          <label class="symptom-label"><input type="checkbox" name="symptom" value="移設">移設</label>
         </div>
         <div id="symptom_lamp_area" style="display:none;margin-top:8px">
           <div style="font-size:.9rem;font-weight:700;margin-bottom:6px">点滅しているランプ（任意・複数可）</div>
@@ -1237,7 +1238,8 @@ function applyIndexWorkUI_() {
       '<label class="symptom-label"><input type="checkbox" name="symptom" value="電源が入らない">電源が<br>入らない</label>' +
       '<label class="symptom-label"><input type="checkbox" name="symptom" value="異音・においがする">異音・におい<br>がする</label>' +
       '<label class="symptom-label"><input type="checkbox" name="symptom" value="ランプが点滅" onchange="onLampSymptomChange_()">ランプが<br>点滅</label>' +
-      '<label class="symptom-label"><input type="checkbox" name="symptom" value="その他" onchange="document.getElementById(\'symptom_other_area\').style.display=this.checked?\'block\':\'none\'">その他</label>';
+      '<label class="symptom-label"><input type="checkbox" name="symptom" value="その他" onchange="document.getElementById(\'symptom_other_area\').style.display=this.checked?\'block\':\'none\'">その他</label>' +
+      '<label class="symptom-label"><input type="checkbox" name="symptom" value="移設">移設</label>';
     document.getElementById('symptom_other_area').style.display = 'none';
     document.getElementById('symptom_other_text').value = '';
     resetLampSymptom_(prefix === 'EC');
