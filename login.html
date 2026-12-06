@@ -199,11 +199,27 @@ window.addEventListener('pageshow', function(e) {
 
 var _s6LoginRoute = 'gas';
 var _s6LegacySetup = false;
+var _s6CompanyChallenge = null;
+
+function s6CompanyLoginSite_(site) {
+  return site === 'crown' || site === 'kusou';
+}
+
+function s6CompanyLoginWire_(wire) {
+  return wire && typeof wire === 'object' && !Array.isArray(wire) &&
+    typeof wire.payload === 'string' && wire.payload.length > 0 && wire.payload.length <= 8192 &&
+    typeof wire.signature === 'string' && /^[a-f0-9]{64}$/.test(wire.signature);
+}
 
 async function s6LoginRequest_(gasUrl, gasOptions, payload) {
   var pin = payload.action === 'login';
-  var cloudUrl = window.ECOPITA_LOGIN_CLOUD_URL;
-  if (pin) _s6LoginRoute = 'gas';
+  var company = s6CompanyLoginSite_(payload.siteGroup);
+  var cloudUrl = company ? window.ECOPITA_COMPANY_LOGIN_CLOUD_URL : window.ECOPITA_LOGIN_CLOUD_URL;
+  if (pin) {
+    _s6LoginRoute = 'gas';
+    _s6LegacySetup = false;
+    _s6CompanyChallenge = null;
+  }
   var route = _s6LegacySetup || pin ? 'gas' : _s6LoginRoute;
 
   async function send(target, pass, setupReturn) {
@@ -220,12 +236,18 @@ async function s6LoginRequest_(gasUrl, gasOptions, payload) {
     }
     var parsed = new URL(cloudUrl);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
-        parsed.search || parsed.hash) throw new Error();
+        parsed.search || parsed.hash || (company && parsed.pathname !== '/v1/login')) throw new Error();
     var cloudPayload = Object.assign({}, payload);
     delete cloudPayload.s6Pass;
+    delete cloudPayload.s6CompanyChallenge;
     if (pin) {
       if (!pass || typeof pass !== 'object' || Array.isArray(pass)) throw new Error();
+      if (company && !s6CompanyLoginWire_(pass)) throw new Error();
       cloudPayload.s6Pass = pass;
+    } else if (company) {
+      if (!_s6CompanyChallenge || _s6CompanyChallenge.site !== payload.siteGroup ||
+          _s6CompanyChallenge.pass !== payload.passToken || _s6CompanyChallenge.url !== parsed.href) throw new Error();
+      cloudPayload.s6CompanyChallenge = _s6CompanyChallenge.wire;
     }
     var options = Object.assign({}, gasOptions, {
       body: JSON.stringify(cloudPayload), redirect: 'error', credentials: 'omit'
@@ -247,9 +269,24 @@ async function s6LoginRequest_(gasUrl, gasOptions, payload) {
     result = await send(route, result.s6Pass);
     if (result && result.ok === false && result.reason === 'legacy_login') {
       if (!result.s6Return || typeof result.s6Return !== 'object' || Array.isArray(result.s6Return)) throw new Error();
+      if (company && !s6CompanyLoginWire_(result.s6Return)) throw new Error();
       _s6LegacySetup = true;
       route = 'gas';
       result = await send(route, undefined, result.s6Return);
+    }
+  }
+  if (company && route === 'cloud') {
+    if ((result.ok && result.totp_required === true) || (!pin && !result.ok && result.passToken !== undefined)) {
+      if (typeof result.passToken !== 'string' ||
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(result.passToken) ||
+          !s6CompanyLoginWire_(result.s6CompanyChallenge)) {
+        _s6CompanyChallenge = null;
+        throw new Error();
+      }
+      _s6CompanyChallenge = {site:payload.siteGroup,pass:result.passToken,
+        url:new URL(cloudUrl).href,wire:result.s6CompanyChallenge};
+    } else if (result.ok || result.reason === 'invalid_pass_token' || result.reason === 'duplicate_login_request') {
+      _s6CompanyChallenge = null;
     }
   }
   if (pin) _s6LoginRoute = route;
@@ -282,6 +319,7 @@ async function callApi(payload, signal) {
   }
   if (payload.action === 'login' || payload.action === 'totp_verify_login') {
     if (window.ECOPITA_LOGIN_ROUTE === 'cloud' || window.ECOPITA_LOGIN_CLOUD_URL ||
+        (s6CompanyLoginSite_(payload.siteGroup) && window.ECOPITA_COMPANY_LOGIN_CLOUD_URL) ||
         _s6LoginRoute === 'cloud') return s6LoginRequest_(url, options, payload);
     if (payload.action === 'login') _s6LoginRoute = 'gas';
   }
