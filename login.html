@@ -202,7 +202,7 @@ var _s6LegacySetup = false;
 var _s6CompanyChallenge = null;
 
 function s6CompanyLoginSite_(site) {
-  return site === 'crown' || site === 'kusou';
+  return typeof site === 'string' && /^[a-z0-9]{1,64}$/.test(site) && site !== 'main';
 }
 
 function s6CompanyLoginWire_(wire) {
