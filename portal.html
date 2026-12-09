@@ -812,7 +812,7 @@ function renderCaseTable_(json, showStaffColumn, period) {
   document.getElementById('caseBody').innerHTML = caseRows.length ? caseRows.map(function(r) {
     return (showStaffColumn ? '<tr><td class="sticky-col" style="text-align:center">' + esc(r.staff_name || '') + '</td>' : '<tr>')
       + '<td class="mono" style="font-size:12px;text-align:center">' + esc(r.case_id) + '</td>'
-      + '<td class="case-date">' + esc(r.date || '—') + '</td><td class="case-date">' + esc(r.arrival_date || '—') + '</td>'
+      + '<td class="case-date">' + esc(r.date || '—') + '</td><td class="case-date">' + esc((String(r.status || '').indexOf('完工') >= 0 && r.arrival_date) || '—') + '</td>'
       + '<td style="text-align:center">' + statusBadge(r.status) + '</td>'
       + '<td>' + esc(r.customer) + '</td><td style="text-align:center">' + esc(r.equipment) + '</td>'
       + '<td class="mono r">' + fmtYen(r.today_total) + '</td>'
