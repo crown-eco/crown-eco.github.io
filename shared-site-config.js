@@ -1,5 +1,5 @@
 window.ECOPITA_SITE = {"group":"crown","baseUrl":"https://crown-eco.github.io"};
-// 既定OFF。設定例 window.ECOPITA_FORM_READ_SITE = {baseUrl:'https://example.invalid',siteSlot:'main',timeoutMs:5000,enabled:{staff_lookup:false}};
+if (window.ECOPITA_SITE && window.ECOPITA_SITE.group === 'main') window.ECOPITA_FORM_READ_SITE = {baseUrl:'https://portal-shadow-mhfanijn6a-an.a.run.app',siteSlot:'main',timeoutMs:5000,enabled:{quote_lookup:false,reserve_lookup:false,receipt_lookup:false,lookup:false,duplicate_guard_lookup:false,staff_lookup:false}};
 
 // Site identity is a display hint; the server independently authorizes every group read.
 (function(root) {
@@ -118,6 +118,7 @@ window.ECOPITA_SITE = {"group":"crown","baseUrl":"https://crown-eco.github.io"};
 
 // Form beacon (stage I): after a form lookup the page sends one observation request. Remove this line to stop.
 window.ECOPITA_FORM_BEACON = { enabled: true, mode: 'pilot', limit: 20 };
+window.ECOPITA_LOGIN_CLOUD_URL = "https://plan2-control-68jgmyu8.an.gateway.dev/v1/login";
 
 (function(root) {
   'use strict';

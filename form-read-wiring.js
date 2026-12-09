@@ -58,7 +58,7 @@
   }else if(operationForPage[page]&&root.S2FormRead){
     const enabled=operationForPage[page];
     root.ECOPITA_FORM_SESSION_READ={async read(operation,caseId){
-      if(operation!==enabled||site.enabled?.[operation]!==true)return null;
+      if(operation!==enabled||site.enabled?.[operation]!==true||/^(?:CP|EC|HC)-00000000$/.test(String(caseId)))return null;
       if(operation==='quote_lookup'&&new URL(root.location.href).searchParams.has('report_id'))return null;
       let delegate=false;
       const start=context();

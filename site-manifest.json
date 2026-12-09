@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "site": "crown",
-  "source_commit": "17b38acef996990ff6495c2038597f590682d57b",
+  "source_commit": "03acb7d97b5ed89feaad053c0cd834700af30aa3",
   "excluded": [
     ".git",
     "woff-test",
@@ -26,8 +26,8 @@
     },
     {
       "path": "cases.html",
-      "size": 28849,
-      "sha256": "5dd7195423a58bea68e08477cfa13075c635ea4280d9c24b510943438f374408"
+      "size": 30412,
+      "sha256": "c84c57426da746eb64a5caaafca1429362349bba0ecae90d68c956b42063b6af"
     },
     {
       "path": "company_dashboard.html",
@@ -76,8 +76,8 @@
     },
     {
       "path": "form-read-wiring.js",
-      "size": 4315,
-      "sha256": "1f4271055b64a2eb218926d15dfa3752b3d0f82eb6d8d2e6bc3102eb64301e02"
+      "size": 4363,
+      "sha256": "d209729b76e06b406443c332d16a69e9f0b3a7e8492c4d3600acdb58880f46ab"
     },
     {
       "path": "form-session-read.js",
@@ -111,8 +111,8 @@
     },
     {
       "path": "portal.html",
-      "size": 53032,
-      "sha256": "fe4026c640ff51ebfc58143cfaf84e57a52d9108f53d60a25e5fd6ffeff4639a"
+      "size": 56531,
+      "sha256": "eb83fb87e17aeaf09be7125bb3ca090e6db476302e19e72dfb13034c36fdf2d1"
     },
     {
       "path": "privacy.html",
@@ -185,14 +185,19 @@
       "sha256": "a31293875c5117e050dd7a52cc5db3419a201ecf804f6838ab4cc662af6bd525"
     },
     {
+      "path": "shared-portal-company.js",
+      "size": 4400,
+      "sha256": "1a60b39fba29ed204ae50c3cab1f6975e9c7928c2ed8e0debe1af768a35cbacd"
+    },
+    {
       "path": "shared-screen-latency.js",
       "size": 12791,
       "sha256": "b22c0db35200ff4f0a26a607aff2775202ef625af1bb4a06800d7b653be0492e"
     },
     {
       "path": "shared-site-config.js",
-      "size": 7492,
-      "sha256": "8d4baff10959e151d76149d5da63f78ae2225331374d948333e65a7b4b22deb6"
+      "size": 7748,
+      "sha256": "9abfaf99dec3c6739881f18a7165a97b5b387c54827cb7004a7815a911e81246"
     },
     {
       "path": "write-async-status.js",
