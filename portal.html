@@ -499,6 +499,73 @@ var PortalDirect=(function(){
 })();
 /* PORTAL_DIRECT_V1_END */
 
+var PortalGroupDirect = (function() {
+  var budgetMs = 15000;
+
+  function eligible(request) {
+    var site = window.ECOPITA_SITE && window.ECOPITA_SITE.group;
+    return typeof site === 'string' && /^[a-z0-9_]+$/.test(site) && site !== 'main' &&
+      !window.ECOPITA_SITE_BLOCKED && !request.companyGroup;
+  }
+
+  function readTicket(carrier, site, request, now) {
+    var ticket = carrier && carrier.ticket, context = carrier && carrier.context;
+    if (!carrier || carrier.v !== 1 || carrier.mode !== 'direct_group' || carrier.endpoint !== PORTAL_SHADOW_URL ||
+        !/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app\/v1\/shadow$/.test(carrier.endpoint) ||
+        !context || context.site !== site || Array.isArray(context) ||
+        !ticket || Object.keys(ticket).sort().join('|') !== 'payload|signature' ||
+        typeof ticket.payload !== 'string' || !/^[a-f0-9]{64}$/.test(ticket.signature)) throw Error('direct_unavailable');
+    var encoder = new TextEncoder();
+    if (encoder.encode(JSON.stringify(ticket)).byteLength > 16384 ||
+        encoder.encode(JSON.stringify(context)).byteLength > 196608) throw Error('direct_unavailable');
+    var p = JSON.parse(ticket.payload), query = p && p.request;
+    if (!p || p.v !== 1 || p.aud !== 'business-portal-group-direct-v1' || p.purpose !== 'display' ||
+        p.site !== site || !Number.isSafeInteger(p.iat) || !Number.isSafeInteger(p.exp) ||
+        p.iat > now || p.exp <= now + budgetMs || p.exp - p.iat > 60000 ||
+        typeof p.jti !== 'string' || !p.jti || !/^[a-f0-9]{64}$/.test(p.context_digest) ||
+        !/^[a-f0-9]{64}$/.test(p.contract_hash) || !query || query.view_kind !== 'json' ||
+        query.view_as !== request.viewAs || query.preview_as !== request.previewAs ||
+        query.from !== request.from || query.to !== request.to) throw Error('direct_unavailable');
+    return p;
+  }
+
+  async function resolve(carrier, request, params) {
+    var site = window.ECOPITA_SITE.group, controller = new AbortController(), start = Date.now();
+    var timer = setTimeout(function() { controller.abort(); }, budgetMs);
+    function current() {
+      return eligible(request) && window.ECOPITA_SITE.group === site && displayCurrent_(request) && !document.hidden;
+    }
+    try {
+      if (!current()) throw Error('direct_unavailable');
+      var p = readTicket(carrier, site, request, start);
+      var response = await fetch(PORTAL_SHADOW_URL, {
+        method:'POST', mode:'cors', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
+        signal:controller.signal, headers:{'content-type':'application/json'},
+        body:JSON.stringify({mode:'direct_group', ticket:carrier.ticket, context:carrier.context})
+      });
+      if (!response.ok) throw Error('direct_unavailable');
+      var value = await response.json(), now = Date.now();
+      if (!current() || controller.signal.aborted || now >= start + budgetMs || now >= p.exp ||
+          !value || value.status !== 'accepted' || value.mode !== 'direct_group' || value.jti !== p.jti ||
+          value.context_digest !== p.context_digest || value.contract_hash !== p.contract_hash ||
+          !value.dto || value.dto.ok !== true || value.dto.groupId !== site) throw Error('direct_unavailable');
+      request.key = null;
+      return value.dto;
+    } catch (_) {
+      if (!current()) throw Error('表示条件が変わりました');
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+    var fallback = await gasReadFetch(GAS_URL + params + '&portal_direct_group_fallback=1', F, {});
+    var dto = await fallback.json();
+    if (!current() || !dto || dto._portal_direct_group || dto._portal_direct ||
+        (dto.ok === true && dto.groupId !== site)) throw Error('表示条件が変わりました');
+    return dto;
+  }
+  return {eligible:eligible, resolve:resolve};
+})();
+
 async function fetchData(retryCount, revokedRetried){
   retryCount=retryCount||0;
   var company = window.ECOPITA_PORTAL_COMPANY;
@@ -511,6 +578,7 @@ async function fetchData(retryCount, revokedRetried){
   setUpdateBusy_(true);var ae=document.getElementById('authError');if(ae)ae.style.display='none';
   if(request.cached){STATE.data=request.cached.json;var requestedView=STATE.viewAs,requestedPreview=STATE.previewAs;render(request.cached.json,request);STATE.viewAs=requestedView;STATE.previewAs=requestedPreview;displayStatus_(displayStamp_(request.cached.ts)+'・更新中');}else displayStatus_('最新データを取得中…');
   var params='?mode=json&token='+encodeURIComponent(request.token)+PortalDirect.params();
+  if(PortalGroupDirect.eligible(request))params+='&portal_direct_group_v=1';
   if(request.companyGroup)params+='&portalSite=main&siteGroup='+encodeURIComponent(request.companyGroup);
   else if(window.ECOPITA_SITE.group!=='main')params+='&siteGroup='+encodeURIComponent(window.ECOPITA_SITE.group);
   if(request.from)params+='&from='+encodeURIComponent(request.from);if(request.to)params+='&to='+encodeURIComponent(request.to);
@@ -519,6 +587,10 @@ async function fetchData(retryCount, revokedRetried){
   try{
     var response=await gasReadFetch(GAS_URL+params,F,{onStatus:gasReadStatusTarget(document.querySelector('#loadingScreen span'))});
     var json=await response.json();var companyGroups=json&&json.ok===true&&Array.isArray(json.groups)?json.groups:null;json=await PortalDirect.resolve(json,request,params);if(companyGroups&&json&&json.ok===true&&json.is_admin===true&&!Array.isArray(json.groups))json=Object.assign({},json,{groups:companyGroups});if(!displayCurrent_(request))return;
+    if(PortalGroupDirect.eligible(request)&&json&&json.ok===true&&Object.prototype.hasOwnProperty.call(json,'_portal_direct_group')){
+      json=await PortalGroupDirect.resolve(json._portal_direct_group,request,params);
+      if(!displayCurrent_(request))return;
+    }
     var shadowTicket=json&&json._shadow_ticket;if(json)delete json._shadow_ticket;
     if(!json||!json.ok){
       if(request.companyGroup){discardCompanyDisplay_();clearDisplayCache_();request.cached=null;document.getElementById('companyStatus').textContent='';}
