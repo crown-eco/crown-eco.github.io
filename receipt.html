@@ -878,7 +878,7 @@ async function issueReceipt() {
     window.scrollTo(0, 0);
 
     var asyncPayload = Object.assign({}, data, payload, { form_type: 'receipt_async' });
-    fetch(GAS_URL, { method: 'POST', body: JSON.stringify(asyncPayload) }).catch(function(){});
+    fetch(GAS_URL, { method: 'POST', keepalive: true, body: JSON.stringify(asyncPayload) }).catch(function(){});
   } catch(e) {
     showError('preview_error', gasCallErrorMessage(e));
     btn.disabled = false;

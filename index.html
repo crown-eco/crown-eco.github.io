@@ -1472,13 +1472,12 @@ function consentAttachOrder_(payload) {
   var fingerprint = JSON.stringify(identity);
   if (!consentPhotoState_.attempt || consentPhotoState_.attempt.fingerprint !== fingerprint) consentPhotoState_.attempt = {fingerprint:fingerprint,contractId:payload.contract_id};
   payload.contract_id = consentPhotoState_.attempt.contractId;
+  payload.consent_photo = consentPhotoState_.photo;
   var staged = consentPhotoState_.staged;
-  if (staged && staged.url === consentPhotoStageUrl_() && staged.token === window.ECOPITA_SESSION?.token) {
-    payload.photo_id = staged.result.photo_id;
-    payload.photo_nonce = staged.result.photo_nonce;
-  } else {
-    payload.consent_photo = consentPhotoState_.photo;
-  }
+  var stageUrl = consentPhotoStageUrl_();
+  if (stageUrl && staged && staged.url === stageUrl && staged.token === window.ECOPITA_SESSION?.token &&
+      typeof staged.result.photo_id === 'string' && staged.result.photo_id &&
+      typeof staged.result.photo_nonce === 'string' && staged.result.photo_nonce) return staged.result;
 }
 
 // 承諾書サイン確認オーバーレイ（毎回必須、永続化禁止。サイン取り忘れ事故防止）
@@ -2452,13 +2451,83 @@ async function doSubmit() {
     agree_privacy: true,
     signature: document.getElementById('c_signature').value
   };
-  consentAttachOrder_(payload);
+  const orderPhoto_ = consentAttachOrder_(payload);
   contractId = payload.contract_id;
   const landingBaseline = orderLandingBaseline_(payload.case_id);
+  var cloudOrderResult_, observeOrderAfterGas_;
+  var orderCommand_ = window.ECOPITA_ORDER_COMMAND;
+  var orderSession_ = window.ECOPITA_SESSION;
+  var orderShadow_ = orderCommand_?.mode === 'shadow';
+  if (window.ECOPITA_SITE?.group === 'main' && orderCommand_ && orderCommand_.enabled === true && orderCommand_.mode !== 'off' &&
+      orderSession_ && orderSession_.role === 'member' && typeof orderSession_.token === 'string' && orderSession_.token &&
+      !/^RM-/.test(payload.case_id || '') && typeof payload.contract_id === 'string' &&
+      payload.contract_id.length === 18 && /^AC-[0-9]{6}-[0-9]{4}-[0-9A-Z]{3}$/.test(payload.contract_id)) {
+    var orderDispatchStarted_ = false;
+    try {
+      const origin = new URL(orderCommand_.baseUrl);
+      const bytes = new TextEncoder();
+      const material = {...payload};
+      delete material.sessionToken;
+      if (orderShadow_) { delete material.consent_photo; delete material.recaptcha_token; }
+      if (orderPhoto_) {
+        delete material.consent_photo;
+        material.photo_id = orderPhoto_.photo_id;
+        material.photo_nonce = orderPhoto_.photo_nonce;
+      }
+      if (origin.protocol === 'https:' && origin.origin === orderCommand_.baseUrl &&
+          bytes.encode(JSON.stringify(material)).byteLength <= 16384) {
+        const binary = await window.crypto.subtle.digest('SHA-256', bytes.encode('W-L02:create:' + payload.contract_id));
+        const hash = Array.from(new Uint8Array(binary), byte => byte.toString(16).padStart(2, '0')).join('');
+        const operationId = hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-'+
+          ((parseInt(hash[16],16)&3)|8).toString(16)+hash.slice(17,20)+'-'+hash.slice(20,32);
+        const clientRequestId = window.crypto.randomUUID();
+        const headers = {'authorization':'Bearer '+orderSession_.token,'x-command-contract':'f5-command-fake-v1'};
+        const root = origin.origin + '/interface/f5/command/';
+        const send = async (path, options) => {
+          if (window.ECOPITA_SESSION !== orderSession_) throw Error('session_changed');
+          const response = await window.fetch(root + path, {...options,redirect:'error',signal:AbortSignal.timeout(15000)});
+          const reply = await response.json();
+          return response.ok && reply.contract === 'f5-command-fake-v1' && reply.operationId === operationId ? reply : {};
+        };
+        if (window.ECOPITA_SESSION !== orderSession_) return;
+        const submit = {method:'POST',headers:{...headers,'content-type':'application/json'},
+          body:JSON.stringify({operationId,clientRequestId,payload:material})};
+        if (orderShadow_) {
+          observeOrderAfterGas_ = () => send('order', {...submit, keepalive:true,
+            headers:{...submit.headers,'x-order-observe':'after-gas'}});
+        } else {
+          orderDispatchStarted_ = true;
+          let reply = await send('order', submit);
+          if (reply.state === 'legacy_only' && reply.reason === 'refresh_captcha') {
+            payload.recaptcha_token = '';
+            payload.recaptcha_token = await new Promise((resolve,reject) => {
+              window.grecaptcha.ready(() => {
+                window.grecaptcha.execute(window.RECAPTCHA_SITE_KEY,{action:'order_submit'}).then(resolve,reject);
+              });
+            });
+            if (!payload.recaptcha_token) throw Error('captcha_unavailable');
+          } else if (reply.state === 'ready') {
+            cloudOrderResult_ = {ok:true};
+          } else if (reply.state === 'rejected') {
+            cloudOrderResult_ = {ok:false,error:'受付を確認できませんでした',photoRejected:!!orderPhoto_};
+          } else if (reply.state !== 'legacy_only' && reply.state !== 'shadow') {
+            for (let attempt=0; attempt<3; attempt++) {
+              await new Promise(resolve => setTimeout(resolve,1000));
+              reply = await send('operations/'+operationId,{method:'GET',headers});
+              if (reply.state === 'completed') { cloudOrderResult_ = {ok:true}; break; }
+            }
+            if (!cloudOrderResult_) { btn.textContent='受付状況を確認しています…'; return; }
+          }
+        }
+      }
+    } catch (orderCommandError_) {
+      if (orderDispatchStarted_) { btn.textContent='受付状況を確認しています…'; return; }
+    }
+  }
   var orderCardPayAccepted_ = false;
   // Phase 1: スプレッドシート書き込み（同期）
   try {
-    var result = await gasCall(payload, { mode: 'submit', url: GAS_API_URL });
+    var result = cloudOrderResult_ || await gasCall(payload, { mode: 'submit', url: GAS_API_URL });
     if (result && result.ok === false && result.reason === 'recent_order_exists' && result.recent) {
       btn.textContent = '確認してください';
       var userWaitMark_; try { userWaitMark_ = window.ECOPITA_SCREEN_LATENCY && window.ECOPITA_SCREEN_LATENCY.mark(screenTiming_, 'user_wait'); } catch (ignored) {}
@@ -2479,14 +2548,8 @@ async function doSubmit() {
       if (result.reason === 'consent_photo_required') {
         requireConsentPhoto_();
       }
-      if (payload.photo_id) {
-        var missing = (result.reason || result.error_code) === 'consent_photo_missing';
-        if (missing) {
-          consentPhotoState_.staged = null;
-          consentPhotoState_.photo = null;
-          requireConsentPhoto_();
-        }
-        alert(missing ? '写真を送り直してください' : '送信できませんでした。管理者に連絡してください');
+      if (cloudOrderResult_?.photoRejected) {
+        alert('送信できませんでした。管理者に連絡してください');
       } else {
         alert('送信エラー: ' + (result.error || '送信に失敗しました'));
       }
@@ -2494,11 +2557,12 @@ async function doSubmit() {
       return;
     }
     orderCardPayAccepted_ = result.ok === true;
+    if (orderCardPayAccepted_ && observeOrderAfterGas_) void observeOrderAfterGas_().catch(() => {});
   } catch(e) {
     btn.textContent = '受付状況を確認しています…';
     var landed = await _confirmOrderLanding_(payload, landingBaseline);
     if (!landed) {
-      alert(payload.photo_id ? '送信できませんでした。管理者に連絡してください' : gasCallErrorMessage(e));
+      alert(gasCallErrorMessage(e));
       btn.disabled = false; btn.textContent = '上記に同意して送信';
       return;
     }
@@ -2526,8 +2590,6 @@ async function doSubmit() {
   delete asyncPayload.consent_photo;
   delete asyncPayload.photo_id;
   delete asyncPayload.photo_nonce;
-  delete payload.photo_id;
-  delete payload.photo_nonce;
   consentPhotoState_.staged = null;
   delete payload.consent_photo;
   consentPhotoState_.photo = null;

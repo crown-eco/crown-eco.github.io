@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "site": "crown",
-  "source_commit": "e65a485e161a74da78af57ec4dfd287ab23c5908",
+  "source_commit": "5f47c6d0fa7e1aefd1d73e4a05be93c32e514157",
   "excluded": [
     ".git",
     "woff-test",
@@ -66,8 +66,8 @@
     },
     {
       "path": "expense.html",
-      "size": 68230,
-      "sha256": "479c894941790516d4e86047039f6660a100d92e25cdca9d147cc08a4bbae220"
+      "size": 68446,
+      "sha256": "564caee002dd5af5554ef3994b4bdfe61d994717840ac2d644977000d4859c53"
     },
     {
       "path": "form-direct-read.js",
@@ -91,8 +91,8 @@
     },
     {
       "path": "index.html",
-      "size": 176646,
-      "sha256": "26439bad23df01f47c5ab3ff6234ccad4da30da03a2e527a0bb6637cbe40e033"
+      "size": 180806,
+      "sha256": "ac45c7e3c1bc5c790212b8953009320d0c8b236d2e5c55780e39c22aad7a9e46"
     },
     {
       "path": "invoice.html",
@@ -126,8 +126,8 @@
     },
     {
       "path": "receipt.html",
-      "size": 49732,
-      "sha256": "4482834dbb7994d7c7d5f1d5f3c2a604d13091f3a848588b4782ca9a2aeb87dd"
+      "size": 49749,
+      "sha256": "b6c4a72e025ae83db5e90c98cd96c44e34c53df75191aed183801ff3b7695f40"
     },
     {
       "path": "resend.html",
@@ -196,8 +196,8 @@
     },
     {
       "path": "shared-site-config.js",
-      "size": 7907,
-      "sha256": "d03c08fc20b8b95cdb0d12985558385fe4cea7257a021b2657aef67f711d7aba"
+      "size": 8287,
+      "sha256": "5724bf8ed58d70c30fe90d1d4eed1e804aa57e6c465c7b5b304eaef115a3fa9a"
     },
     {
       "path": "write-async-status.js",

@@ -1,4 +1,5 @@
 window.ECOPITA_SITE = {"group":"crown","baseUrl":"https://crown-eco.github.io"};
+if (window.ECOPITA_SITE?.group === 'main') window.ECOPITA_ORDER_COMMAND = {enabled:false, mode:'off', baseUrl:'https://portal-shadow-mhfanijn6a-an.a.run.app'};
 if (window.ECOPITA_SITE && window.ECOPITA_SITE.group === 'main') window.ECOPITA_FORM_READ_SITE = {baseUrl:'https://portal-shadow-mhfanijn6a-an.a.run.app',siteSlot:'main',timeoutMs:5000,enabled:{quote_lookup:true,reserve_lookup:true,receipt_lookup:false,lookup:true,duplicate_guard_lookup:true,staff_lookup:true}};
 
 // Site identity is a display hint; the server independently authorizes every group read.
@@ -120,6 +121,8 @@ if (window.ECOPITA_SITE && window.ECOPITA_SITE.group === 'main') window.ECOPITA_
 window.ECOPITA_FORM_BEACON = { enabled: true, mode: 'pilot', limit: 20 };
 window.ECOPITA_LOGIN_CLOUD_URL = "https://plan2-control-68jgmyu8.an.gateway.dev/v1/login";
 if (window.ECOPITA_SITE && window.ECOPITA_SITE.group !== 'main') window.ECOPITA_COMPANY_LOGIN_CLOUD_URL = "https://plan2-control-68jgmyu8.an.gateway.dev/v1/login";
+// Report photo (paper slip): stage the photo to db-write when selected; main site only. Remove this line to stop.
+if (window.ECOPITA_SITE && window.ECOPITA_SITE.group === 'main') window.REPORT_PHOTO_CLOUD_STAGE = true;
 
 (function(root) {
   'use strict';

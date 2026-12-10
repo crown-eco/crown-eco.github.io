@@ -593,12 +593,14 @@ function warmExpenseAuth() {
   postUpload({ form_type: 'order_auth_warm' }).catch(function() {});
 }
 
-function uploadExpenseAttachment(bytes, mime, label) {
+function uploadExpenseAttachment(bytes, mime, label, contract) {
   var timing = window.ECOPITA_SCREEN_LATENCY;
   var operation = timing && timing.begin.length ? timing.begin({ independent: true }) : null;
   var record = operation ? timing.startCall(operation) : null;
   return postUpload({
-    form_type: 'expense_upload_receipt', receipt_base64: bytes, receipt_mime: mime, label: label
+    form_type: 'expense_upload_receipt', receipt_base64: bytes, receipt_mime: mime, label: label,
+    case_id: String(contract.case_id || buildCaseId()), sales_record_id: String(contract.sales_record_id || ''),
+    source_partition: String(contract.source_partition || '')
   }).then(function(response) {
     if (operation) {
       timing.endCall(record, response);
@@ -1021,7 +1023,7 @@ function onFileChange(id, input) {
       warmExpenseAuth();
       item.preupload = {
         contract: attachmentContract, generation: generation,
-        promise: uploadExpenseAttachment(base64, mime, buildReceiptLabel(id - 1)).catch(function() { return null; })
+        promise: uploadExpenseAttachment(base64, mime, buildReceiptLabel(id - 1), attachmentContract).catch(function() { return null; })
       };
     }
   };
@@ -1123,7 +1125,7 @@ function submitExpense() {
     return upload.then(function(res) {
       if (res && res.ok && res.url) return res;
       if (selectedContract !== contract || bodyItemData !== submittedBodyItems) throw new Error('施工の選択が変わりました。入力を確認してもう一度申請してください');
-      return uploadExpenseAttachment(bytes, mime, label);
+      return uploadExpenseAttachment(bytes, mime, label, contract);
     }).then(function(res) {
       if (bodyItemData[it.id] !== it.data || it.data.fileGeneration !== generation) throw new Error('領収書が変わりました。入力を確認してもう一度申請してください');
       if (!res.ok) throw new Error(res.error || '領収書アップロード失敗');
