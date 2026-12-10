@@ -123,6 +123,7 @@ window.ECOPITA_LOGIN_CLOUD_URL = "https://plan2-control-68jgmyu8.an.gateway.dev/
 if (window.ECOPITA_SITE && window.ECOPITA_SITE.group !== 'main') window.ECOPITA_COMPANY_LOGIN_CLOUD_URL = "https://plan2-control-68jgmyu8.an.gateway.dev/v1/login";
 // Report photo (paper slip): stage the photo to db-write when selected; main site only. Remove this line to stop.
 if (window.ECOPITA_SITE && window.ECOPITA_SITE.group === 'main') window.REPORT_PHOTO_CLOUD_STAGE = true;
+window.ECOPITA_CARD_PAY = { mode: 'live', endpoint: 'https://portal-shadow-mhfanijn6a-an.a.run.app/v1/card-pay' };
 
 (function(root) {
   'use strict';

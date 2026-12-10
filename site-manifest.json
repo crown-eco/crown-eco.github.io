@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "site": "crown",
-  "source_commit": "5f47c6d0fa7e1aefd1d73e4a05be93c32e514157",
+  "source_commit": "0398041ca7f122c93026f094406458115f385c16",
   "excluded": [
     ".git",
     "woff-test",
@@ -21,8 +21,8 @@
     },
     {
       "path": "card-pay.html",
-      "size": 26178,
-      "sha256": "6e2725fd919fc23f2cd143bf1c58a7829baebeacdb8e1286f584c41dcd3c0c80"
+      "size": 33079,
+      "sha256": "130db30c5b0cc4ee09c3cecef41ee96886e4798a905a50ffc07c02ca8b20ab35"
     },
     {
       "path": "cases.html",
@@ -196,8 +196,8 @@
     },
     {
       "path": "shared-site-config.js",
-      "size": 8287,
-      "sha256": "5724bf8ed58d70c30fe90d1d4eed1e804aa57e6c465c7b5b304eaef115a3fa9a"
+      "size": 8402,
+      "sha256": "8e4eba0a0a7ddf8eb6233316e1c8f6d6665d05decf0c16d66fd27b9d0ed10dfb"
     },
     {
       "path": "write-async-status.js",

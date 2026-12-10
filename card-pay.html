@@ -64,6 +64,7 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
       <p class="hint">別の工事の契約のとき</p>
     </section>
     <button class="btn" id="sendButton" type="button" disabled>お客様にカード払いのメールを送る</button>
+    <button class="btn secondary" id="checkSendStatusButton" type="button" hidden>送信結果を確認</button>
     <p id="sendMessage" class="notice" role="status" aria-live="polite" hidden></p>
   </section>
 </main>
@@ -73,7 +74,7 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
   var endpoint = 'https://script.google.com/macros/s/AKfycbyvjri6i0fe11hzfoqfhSxWCsn1aP2WyT9ELZOzNMrVyEOx-ZsKqlhJQONzlaFLmPw/exec';
   var byId = function(id) { return document.getElementById(id); };
   var caseInput = byId('caseId'), amountInput = byId('paperAmount'), emailInput = byId('manualEmail');
-  var busy = false, revision = 0, approved = null, entryState = 'allowed', autoEmail = '';
+  var busy = false, revision = 0, approved = null, pendingStatus = null, entryState = 'allowed', autoEmail = '';
   var params = new URLSearchParams(location.search);
   var fromOrder = params.get('from') === 'order' && !!(params.get('contract_id') || '').trim();
   var sendMode = fromOrder ? 'contract' : '', contractId = fromOrder ? params.get('contract_id').trim() : '', resendInvoice = '';
@@ -95,9 +96,12 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
       autoEmail ? '案件の登録アドレスを入れています。違うときは書き換えてください。' : 'この案件に登録された宛先がないため、入力してください。';
   }
   function renderControls() {
-    caseInput.disabled = amountInput.disabled = emailInput.disabled = busy;
-    byId('previewButton').disabled = busy;
-    contractChoice.disabled = byId('chooseResendButton').disabled = busy;
+    var formLocked=busy||!!pendingStatus;
+    caseInput.disabled = amountInput.disabled = emailInput.disabled = formLocked;
+    byId('previewButton').disabled = formLocked;
+    contractChoice.disabled = byId('chooseResendButton').disabled = formLocked;
+    byId('checkSendStatusButton').hidden = !pendingStatus;
+    byId('checkSendStatusButton').disabled = busy;
 
     byId('reissueButton').hidden = entryState !== 'existing';
     var choose=entryState==='choice',valid=!!approved && sameValues(approved.input,values()) && approved.session===sessionToken();
@@ -136,7 +140,60 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
     if (!sessionToken()) throw new Error('ログインを確認してから、もう一度開いてください。');
     return input;
   }
-  function call(formType, input, extra) {
+
+  // CARD_PAY cloud routing is enabled by this site's published configuration.
+  var cloudOnlyPreviews = new Set(), cardPayLegacy = false;
+  function cardPayRoute() {
+    var cfg = window.ECOPITA_CARD_PAY;
+    return cfg &&
+      cfg.mode === 'live' && typeof cfg.endpoint === 'string' &&
+      /^https:\/\/[A-Za-z0-9.-]+\/v1\/card-pay$/.test(cfg.endpoint) && cfg;
+  }
+  function cardPayCloud(cfg, payload, timeoutMs) {
+    var signal, timer;
+    if(timeoutMs!==undefined) {
+      if(typeof AbortSignal!=='undefined' && typeof AbortSignal.timeout==='function') {
+        signal=AbortSignal.timeout(timeoutMs);
+      } else {
+        var controller=new AbortController();
+        signal=controller.signal;
+        timer=setTimeout(function(){controller.abort();},timeoutMs);
+      }
+    }
+    return fetch(cfg.endpoint, {method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify(payload),credentials:'omit',redirect:'error',cache:'no-store',
+      ...(signal?{signal:signal}:{})})
+      .then(function(response) { if (!response.ok) throw new Error('card_pay_response'); return response.json(); })
+      .finally(function(){if(timer!==undefined)clearTimeout(timer);});
+  }
+  function cardPayDispatch(payload, timeoutMs) {
+    var options = {url:endpoint,mode:'submit'};
+    var cfg = cardPayRoute();
+    if (payload.form_type==='card_pay_status' && payload.request_id) {
+      if(!cfg)return Promise.resolve({ok:false,status:'unknown'});
+      return cardPayCloud(cfg,payload,timeoutMs);
+    }
+    if ((!cfg || cardPayLegacy) && payload.action === 'send' &&
+        cloudOnlyPreviews.has(payload.preview_token))return Promise.resolve({ok:false,reason:'needs_reconfirm'});
+    if (!cfg || cardPayLegacy) return gasCall(payload,options);
+    return cardPayCloud(cfg,payload).then(function(result){
+      if (result && result.ok === false && result.reason === 'not_open' && result.fallback === 'gas_before_writer') {
+        if(payload.action === 'send' && cloudOnlyPreviews.has(payload.preview_token)) {
+          cardPayLegacy = true;
+          return {ok:false,reason:'needs_reconfirm'};
+        }
+        if(payload.form_type !== 'card_pay_warm' && payload.action !== 'send')cardPayLegacy = true;
+        return gasCall(payload,options);
+      }
+      if(payload.action === 'preview' && result && result.ok === true && result.preview_token) {
+        cloudOnlyPreviews.clear();
+        cloudOnlyPreviews.add(result.preview_token);
+      }
+      return result;
+    });
+  }
+
+  function call(formType, input, extra, timeoutMs) {
     var payload = { form_type: formType, case_id: input.case_id, sessionToken: sessionToken() };
     if (formType === 'card_pay_send') {
       payload.paper_amount = input.paper_amount;
@@ -145,11 +202,14 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
       payload.contract_id = input.contract_id;
     }
     Object.keys(extra || {}).forEach(function(key) { payload[key] = extra[key]; });
-    return gasCall(payload, { url: endpoint, mode: 'submit' });
+    return cardPayDispatch(payload,timeoutMs);
   }
   function safeBusinessError(data) {
     if (data && data.reason === 'contract_not_card') return '契約書の支払い方法がクレジットカードではありません。契約書を出し直してください';
+    if (data && data.reason === 'reload_required') return '画面を読み込み直してから、もう一度押してください';
     if (data && data.reason === 'not_open') return 'この機能は準備中です';
+    if (data && data.reason === 'busy') return '処理が混み合っています。少し待ってから、もう一度押してください。';
+    if (data && data.reason === 'login_retry') return '決済メールは送信していません。少し待ってから、もう一度内容を確認してください。';
     if (data && data.reason === 'needs_reconfirm') return '送る内容が変わりました。もう一度「内容を確認」を押してください。';
     return data && typeof data.error === 'string' && data.error ? data.error : '確認できません。管理者に連絡してください。';
   }
@@ -186,7 +246,7 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
     byId('contractField').hidden=false;
   }
   function changeSelection(mode,id) {
-    if(busy)return;
+    if(busy||pendingStatus)return;
     sendMode=mode;contractId=id||'';fromOrder=false;amountInput.value='';
     byId('paperField').hidden=mode!=='manual';
     invalidate(false);
@@ -212,7 +272,7 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
   }
   async function preview(event) {
     if (event) event.preventDefault();
-    if (busy) return;
+    if (busy || pendingStatus) return;
     entryState = 'allowed';
     approved = null;
     byId('previewCard').hidden = true;
@@ -267,8 +327,62 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
     } catch (error) { message('formMessage', '内容を確認できませんでした。通信状況を確認して、もう一度「内容を確認」を押してください。', 'error'); }
     finally { busy = false; renderControls(); }
   }
+  async function waitAccepted(sending, capturedRevision, confirmed, keepChecking=false) {
+    var deadline=Date.now()+240000, delay=2000;
+    message('sendMessage', confirmed?'送信を受け付けました。結果を確認しています。':'受付結果を確認しています。');
+    while(Date.now()<deadline) {
+      if(capturedRevision!==revision || sending.session!==sessionToken())return null;
+      try {
+        var data=await call('card_pay_status',sending.input,{request_id:sending.token},Math.max(1,deadline-Date.now()));
+        if (data && (data.fallback==='gas_before_writer' || data.reason==='reload_required' ||
+            data.reason==='not_open' && data.status!=='not_found'))return {ok:false,status:'unknown'};
+        if(data && data.status==='accepted' && data.request_id===sending.token)confirmed=true;
+        if(data && data.status==='checking')keepChecking=true;
+        if(data && data.status!=='accepted' && data.status!=='not_found' && data.status!=='checking')return data;
+      } catch(ignored) { /* A read failure does not authorize another send. */ }
+      var remaining=deadline-Date.now();
+      if(remaining>0)await new Promise(function(resolve){setTimeout(resolve,Math.min(delay,remaining));});
+      delay=Math.min(delay*2,15000);
+    }
+    return confirmed||keepChecking?{status:'checking',confirmed:confirmed}:{ok:false,status:'unknown'};
+  }
+  function showSendResult(sending, data) {
+    if (data && data.ok === true && data.status === 'sent' && typeof data.request_id === 'string' && data.request_id) {
+      message('sendMessage', '送信しました。送信先: ' + sending.email + '。お客様のメールに支払い用のリンクが届きます。', 'success');
+    } else if(data && data.status==='unknown'){
+      message('sendMessage', '送信結果を確認できません。続けて送信せず、管理者に連絡してください。', 'error');
+    } else {
+      message('sendMessage', safeBusinessError(data), 'error');
+    }
+  }
+  function reportCheckedSend(sending, capturedRevision, data) {
+    pendingStatus=null;
+    if(capturedRevision!==revision||sending.session!==sessionToken())return;
+    if(data && data.status==='checking'){
+      pendingStatus={sending:sending,revision:capturedRevision,confirmed:data.confirmed};
+      message('sendMessage','送信結果を確認中です。少し待ってから「送信結果を確認」を押してください。');
+      return;
+    }
+    showSendResult(sending,data);
+  }
+  async function checkSendStatus() {
+    if(busy||!pendingStatus)return;
+    var pending=pendingStatus;
+    if(pending.sending.session!==sessionToken()||pending.revision!==revision){
+      pendingStatus=null;
+      message('sendMessage','ログインを確認してください。続けて送信せず、管理者に連絡してください。','error');
+      renderControls();
+      return;
+    }
+    busy=true;
+    renderControls();
+    try {
+      var data=await waitAccepted(pending.sending,pending.revision,pending.confirmed,true);
+      reportCheckedSend(pending.sending,pending.revision,data);
+    } finally { busy=false; renderControls(); }
+  }
   async function send(choice) {
-    if (busy || !approved) return;
+    if (busy || pendingStatus || !approved) return;
     if (!sameValues(approved.input, values()) || approved.session !== sessionToken()) { invalidate(false); return; }
     if(approved.choiceRequired?(choice!=='keep'&&choice!=='cancel'||choice==='cancel'&&!approved.canCancel):choice!==undefined)return;
     var sending = approved, capturedRevision = revision;
@@ -279,13 +393,21 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
     try {
       var extra={action:'send',preview_token:sending.token};
       if(sending.choiceRequired)extra.previous_link=choice;
-      var data = await call('card_pay_send', sending.input, extra);
-      if (capturedRevision !== revision || sending.session !== sessionToken()) return;
-      if (data && data.ok === true && data.status === 'sent' && typeof data.request_id === 'string' && data.request_id) {
-        message('sendMessage', '送信しました。送信先: ' + sending.email + '。お客様のメールに支払い用のリンクが届きます。', 'success');
-      } else {
-        message('sendMessage', safeBusinessError(data), 'error');
+      var data;
+      try {data = await call('card_pay_send', sending.input, extra);}
+      catch(error){
+        if(!cloudOnlyPreviews.has(sending.token))throw error;
+        data={status:'accepted',request_id:sending.token,unknown_ack:true};
       }
+      var safeRetry=cloudOnlyPreviews.has(sending.token) && data && data.ok===false &&
+        data.status==='retry' && data.reason==='busy' && data.request_id===sending.token;
+      if(data && data.reason==='service_failed' && cloudOnlyPreviews.has(sending.token))
+        data={status:'accepted',request_id:sending.token,unknown_ack:true};
+      if(data && data.status==='accepted' && data.request_id===sending.token)
+        data=await waitAccepted(sending,capturedRevision,!data.unknown_ack);
+      if (capturedRevision !== revision || sending.session !== sessionToken()) return;
+      if(safeRetry)approved=sending;
+      reportCheckedSend(sending,capturedRevision,data);
     } catch (error) { message('sendMessage', '送信結果を確認できません。続けて送信せず、管理者に連絡してください。', 'error'); }
     finally { busy = false; renderControls(); }
   }
@@ -296,12 +418,13 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
   emailInput.addEventListener('input', function() { emailHint(); invalidate(false); });
   byId('previewForm').addEventListener('submit', preview);
   byId('sendButton').addEventListener('click', function(){send();});
+  byId('checkSendStatusButton').addEventListener('click',checkSendStatus);
   byId('keepPreviousButton').addEventListener('click',function(){send('keep');});
   byId('cancelPreviousButton').addEventListener('click',function(){send('cancel');});
   byId('reissueButton').addEventListener('click', function() { if (busy || entryState !== 'existing') return;send(); });
   renderControls();
   // Fire once per page. No case/customer data and no UI dependency on the reply.
-  try { Promise.resolve(gasCall({form_type:'card_pay_warm',sessionToken:sessionToken()}, {url:endpoint,mode:'submit'})).catch(function(){}); } catch (ignored) {}
+  try { Promise.resolve(cardPayDispatch({form_type:'card_pay_warm',sessionToken:sessionToken()})).catch(function(){}); } catch (ignored) {}
   if (params.has('c')) preview();
 })();
 </script>
