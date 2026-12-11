@@ -2469,6 +2469,7 @@ async function doSubmit() {
       !/^RM-/.test(payload.case_id || '') && typeof payload.contract_id === 'string' &&
       payload.contract_id.length === 18 && /^AC-[0-9]{6}-[0-9]{4}-[0-9A-Z]{3}$/.test(payload.contract_id)) {
     var orderDispatchStarted_ = false;
+    const orderUnconfirmed_ = '受付を確認できませんでした。再送せず管理者へ連絡してください';
     try {
       const origin = new URL(orderCommand_.baseUrl);
       const bytes = new TextEncoder();
@@ -2505,32 +2506,64 @@ async function doSubmit() {
           observeOrderAfterGas_ = () => send('order', {...submit, keepalive:true,
             headers:{...submit.headers,'x-order-observe':'after-gas'}});
         } else {
+          const readOrderReply = async (path, options, timeout) => {
+            const response = await window.fetch(root + path, {...options,redirect:'error',signal:AbortSignal.timeout(timeout)});
+            const reply = await response.json();
+            return {response,reply};
+          };
           orderDispatchStarted_ = true;
-          let reply = await send('order', submit);
-          if (reply.state === 'legacy_only' && reply.reason === 'refresh_captcha') {
-            payload.recaptcha_token = '';
-            payload.recaptcha_token = await new Promise((resolve,reject) => {
-              window.grecaptcha.ready(() => {
-                window.grecaptcha.execute(window.RECAPTCHA_SITE_KEY,{action:'order_submit'}).then(resolve,reject);
+          let response, reply;
+          try { ({response,reply} = await readOrderReply('order', submit, 15000)); } catch (_) {}
+          if (window.ECOPITA_SESSION !== orderSession_) { btn.textContent=orderUnconfirmed_; return; }
+          const matchesContract = reply?.contract === 'f5-command-fake-v1';
+          const matchingReply = response?.ok && matchesContract && reply.operationId === operationId;
+          // An operation ID on an error response may indicate a dispatch.
+          const beforeHandler = matchesContract && !Object.hasOwn(reply,'operationId') && reply.state === 'hold';
+          const explicitRefusal = beforeHandler && reply.admission === 'not_started' && [403,404,409,423].includes(response.status);
+          if (explicitRefusal || (beforeHandler && [400,401,403,404,503].includes(response.status))) {
+            const reason = explicitRefusal ? 'admission_not_started' : 'pre_handler_' + response.status;
+            try { console.info('order_command_pre_admission_fallback', reason); } catch (_) {}
+          } else if (matchingReply && reply.state === 'legacy_only') {
+            if (reply.reason === 'refresh_captcha') {
+              payload.recaptcha_token = '';
+              payload.recaptcha_token = await new Promise((resolve,reject) => {
+                window.grecaptcha.ready(() => {
+                  window.grecaptcha.execute(window.RECAPTCHA_SITE_KEY,{action:'order_submit'}).then(resolve,reject);
+                });
               });
-            });
-            if (!payload.recaptcha_token) throw Error('captcha_unavailable');
-          } else if (reply.state === 'ready') {
-            cloudOrderResult_ = {ok:true};
-          } else if (reply.state === 'rejected') {
-            cloudOrderResult_ = {ok:false,error:'受付を確認できませんでした',photoRejected:!!orderPhoto_};
-          } else if (reply.state !== 'legacy_only' && reply.state !== 'shadow') {
-            for (let attempt=0; attempt<3; attempt++) {
-              await new Promise(resolve => setTimeout(resolve,1000));
-              reply = await send('operations/'+operationId,{method:'GET',headers});
-              if (reply.state === 'completed') { cloudOrderResult_ = {ok:true}; break; }
+              if (!payload.recaptcha_token) throw Error('captcha_unavailable');
+              if (window.ECOPITA_SESSION !== orderSession_) { btn.textContent=orderUnconfirmed_; return; }
             }
-            if (!cloudOrderResult_) { btn.textContent='受付状況を確認しています…'; return; }
+          } else if (matchingReply && reply.state === 'ready') {
+            cloudOrderResult_ = {ok:true};
+          } else if (matchingReply && reply.state === 'rejected') {
+            cloudOrderResult_ = {ok:false,error:'受付を確認できませんでした',photoRejected:!!orderPhoto_};
+          } else {
+            btn.textContent='受付状況を確認しています…';
+            const cutoff = performance.now()+30000;
+            while (window.ECOPITA_SESSION === orderSession_) {
+              const remaining = Math.floor(cutoff-performance.now());
+              if (remaining <= 0) break;
+              await new Promise(resolve => setTimeout(resolve,Math.min(3000,remaining)));
+              const timeout = Math.min(5000,Math.floor(cutoff-performance.now()));
+              if (timeout <= 0 || window.ECOPITA_SESSION !== orderSession_) break;
+              try {
+                const status = await readOrderReply('operations/'+operationId,{method:'GET',headers},timeout);
+                if (window.ECOPITA_SESSION === orderSession_ && performance.now()<cutoff &&
+                    status.response.ok && status.reply?.contract === 'f5-command-fake-v1' &&
+                    status.reply.operationId === operationId && status.reply.state === 'completed') {
+                  cloudOrderResult_ = {ok:true}; break;
+                }
+              } catch (_) {}
+            }
+            if (!cloudOrderResult_) { btn.textContent=orderUnconfirmed_; return; }
           }
         }
       }
     } catch (orderCommandError_) {
-      if (orderDispatchStarted_) { btn.textContent='受付状況を確認しています…'; return; }
+      if (orderDispatchStarted_ || (!orderShadow_ && window.ECOPITA_SESSION !== orderSession_)) {
+        btn.textContent=orderUnconfirmed_; return;
+      }
     }
   }
   var orderCardPayAccepted_ = false;

@@ -1,5 +1,7 @@
 window.ECOPITA_SITE = {"group":"crown","baseUrl":"https://crown-eco.github.io","reportPhotoEnabled":true};
-if (window.ECOPITA_SITE?.group === 'main') window.ECOPITA_ORDER_COMMAND = {enabled:false, mode:'off', baseUrl:'https://portal-shadow-mhfanijn6a-an.a.run.app'};
+if (window.ECOPITA_SITE.group === 'main') window.ECOPITA_DOCUMENT_COMMAND = {enabled:true};
+if (window.ECOPITA_SITE.group === 'main') window.ECOPITA_LATENCY_CLOUD_URL = 'https://portal-shadow-mhfanijn6a-an.a.run.app/v1/latency-browser';
+if (window.ECOPITA_SITE?.group === 'main') window.ECOPITA_ORDER_COMMAND = {enabled:true, mode:'shadow', baseUrl:'https://portal-shadow-mhfanijn6a-an.a.run.app'};
 if (window.ECOPITA_SITE && window.ECOPITA_SITE.group === 'main') window.ECOPITA_FORM_READ_SITE = {baseUrl:'https://portal-shadow-mhfanijn6a-an.a.run.app',siteSlot:'main',timeoutMs:5000,enabled:{quote_lookup:true,reserve_lookup:true,receipt_lookup:false,lookup:true,duplicate_guard_lookup:true,staff_lookup:true}};
 
 // Site identity is a display hint; the server independently authorizes every group read.
@@ -145,3 +147,5 @@ window.ECOPITA_CARD_PAY = { mode: 'live', endpoint: 'https://portal-shadow-mhfan
     else mark();
   } catch (e) {}
 })(window);
+window.ECOPITA_ORDER_COMMAND = JSON.parse("{\"enabled\":true,\"mode\":\"shadow\",\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"baseUrl\":\"https://portal-shadow-mhfanijn6a-an.a.run.app\"}");
+window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,\"reserve_lookup\":true},\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"baseUrl\":\"https://portal-shadow-mhfanijn6a-an.a.run.app\",\"timeoutMs\":5000}");

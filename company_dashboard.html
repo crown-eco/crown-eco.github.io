@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<script src="./shared-site-config.js"></script>
+<script src="./shared-site-config.js?v=20261211-cloud-latency-v1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>会社収益ダッシュボード</title>
@@ -180,6 +180,7 @@ thead th.num,thead th.num .sort-btn{justify-content:flex-end}
 }
 </style>
 <script src="./shared-gas-call.js?v=20260914-read-v1"></script>
+<script src="./shared-screen-latency.js?v=20261211-cloud-latency-v1"></script>
 </head>
 <body>
 <div id="loadingState" class="state">
@@ -566,11 +567,14 @@ thead th.num,thead th.num .sort-btn{justify-content:flex-end}
   var keys=['period','kpi','ranking','cross_table','loss_detail','groups','koukoku_rieki_by_group','company_group_profit_basis'];
   function exact(v,k){return v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===k.slice().sort().join('|');}
   function session(){try{var s=root.ECOPITA_SESSION,t=JSON.parse(root.localStorage.getItem('ecopita_session')||'null');return s&&t&&s.token&&s.token===t.token&&s.staffId===t.staffId&&(s.isAdmin===true||s.role==='admin')&&(t.isAdmin===true||t.role==='admin')&&(!s.groupId||s.groupId==='main')&&(!t.groupId||t.groupId==='main')&&(!s.expiresAt||Number(s.expiresAt)>Date.now())&&(!t.expiresAt||Number(t.expiresAt)>Date.now())?s:null;}catch(_){return null;}}
-  async function load(payload,request,isCurrent){
+  async function load(payload,request,isCurrent,timing){
+    var latency=root.ECOPITA_SCREEN_LATENCY;
+    var requestTimed=latency?.wrapCall?.(timing?.operation,request)||request;
     var s=session(),token=s&&s.token,href=root.location.href;
     var eligible=!!s&&root.ECOPITA_SITE&&root.ECOPITA_SITE.group==='main'&&!root.ECOPITA_SITE_BLOCKED&&root.location.protocol==='https:'&&root.document.visibilityState!=='hidden'&&payload.group==='all'&&!payload.siteGroup&&payload.token===token;
     var input=Object.assign({},payload);if(eligible){input.company_direct_v=1;input.company_direct_origin=root.location.origin;}
-    var response=await request(input);if(!response||!response._company_direct)return response;
+    var response=await requestTimed(input);if(!response||!response._company_direct)return response;
+    if(timing)timing.path='fallback';
     function current(exp){var fresh=session();return eligible&&isCurrent()&&fresh&&fresh.token===token&&root.location.href===href&&root.document.visibilityState!=='hidden'&&Date.now()<exp;}
     var exp=Infinity;
     try{
@@ -582,16 +586,19 @@ thead th.num,thead th.num .sort-btn{justify-content:flex-end}
       // Existing logout delivery and ACK tracking are shared; raw token remains browser RAM only.
       root.ECOPITA_COMPANY_SHADOW.directRevoke(c.revoke,p,url,s);
       var controller=new root.AbortController(),timer=root.setTimeout(function(){controller.abort();},Math.min(15000,exp-Date.now()));
+      async function read(){var result=await root.fetch(url.href,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:body,signal:controller.signal});if(!result||!result.ok)throw Error('direct_unavailable');return result.text();}
+      var readTimed=latency?.wrapCall?.(timing?.operation,read,true)||read;
       var text;
-      try{var result=await root.fetch(url.href,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:body,signal:controller.signal});if(!result||!result.ok)throw Error('direct_unavailable');text=await result.text();}finally{root.clearTimeout(timer);}
+      try{text=await readTimed();}finally{root.clearTimeout(timer);}
       if(!current(exp)||typeof text!=='string'||text.length>4000000)throw Error('direct_unavailable');var value=JSON.parse(text);
       if(!exact(value,['ok','source_bound','durable_revoke','contract','elapsed_ms','mode','request_ref','context_sha256','dto'])||value.ok!==true||value.mode!=='direct'||value.source_bound!==true||value.durable_revoke!==true||value.contract!==p.contract||value.request_ref!==p.jti||value.context_sha256!==p.context_sha256||!value.dto||value.dto.ok!==true||!exact(value.dto,keys.concat(['ok','built_at'],p.request.kameikin_included?['kameikin_included']:[]))||value.dto.period.type!==p.request.type||value.dto.period.start!==p.request.from||value.dto.period.end!==p.request.to)throw Error('direct_unavailable');
+      if(timing){timing.path='cloud';timing.serverMs=value.elapsed_ms;}
       return value.dto;
     }catch(_){
       // Once only. Superseded, hidden, logged-out or replaced sessions never launch another request.
       if(!current(Infinity))throw Error('表示の認証が更新されました。再読み込みしてください。');
       var fallback=Object.assign({},payload,{company_direct_v:1,company_direct_origin:root.location.origin,company_direct_fallback:true});
-      return request(fallback);
+      return requestTimed(fallback);
     }
   }
   root.ECOPITA_COMPANY_DIRECT={load:load};
@@ -1368,6 +1375,8 @@ async function loadDashboard_(interactionStartedAt) {
   if (window.DashboardAnalytics) window.DashboardAnalytics.invalidate();
   var requestStartedAt = Number(interactionStartedAt);
   if (!isFinite(requestStartedAt) || requestStartedAt < 0) requestStartedAt = dashboardPerformanceNow_();
+  var latency = window.ECOPITA_SCREEN_LATENCY;
+  var timing = { operation: latency?.begin({independent:true,cloudStartedAt:requestStartedAt}) };
   showState_('loading');
   var range = rangeFromState_();
   var payload = {
@@ -1385,7 +1394,7 @@ async function loadDashboard_(interactionStartedAt) {
   if (previousClientTiming) payload.previous_client_timing = previousClientTiming;
   var fetchStartedAt = dashboardPerformanceNow_();
   try {
-    var res = await window.ECOPITA_COMPANY_DIRECT.load(payload,callApi_,function(){return requestVersion===STATE.dashboardRequestVersion;});
+    var res = await window.ECOPITA_COMPANY_DIRECT.load(payload,callApi_,function(){return requestVersion===STATE.dashboardRequestVersion;},timing);
     var responseReceivedAt = dashboardPerformanceNow_();
     if (requestVersion !== STATE.dashboardRequestVersion) return;
     if (!res || !res.ok) {
@@ -1433,6 +1442,10 @@ async function loadDashboard_(interactionStartedAt) {
   } catch (err) {
     if (requestVersion !== STATE.dashboardRequestVersion) return;
     showState_('error', '読み込みに失敗しました', err.message || String(err));
+  } finally {
+    try { if (res && requestVersion === STATE.dashboardRequestVersion) latency?.finishCloud?.(timing.operation,{
+      scene:'company_dashboard',path:timing.path,serverMs:timing.serverMs??null,
+      endpoint:window.ECOPITA_LATENCY_CLOUD_URL,token:payload.token}); } catch (ignored) {}
   }
 }
 

@@ -20,19 +20,28 @@
     if (!session?.token || !session.staffId || !(expiry > Date.now())) return null;
     return {token:session.token,actor:String(session.staffId),site:site.siteSlot,scope:'form',epoch:String(expiry),authVersion:1,conditionKey:page};
   }
-  async function request(url, init) {
+  async function request(url, init, timing) {
     const target = new URL(url), operation = target.pathname.split('/').pop();
     if (target.origin !== new URL(site.baseUrl).origin || !init.signal || init.signal.aborted) throw Error('configuration');
     const headers = new Headers(init.headers), id = headers.get('x-request-id');
     if (headers.get('authorization') !== 'Bearer '+context()?.token || !id || ids.size >= 64) throw Error('configuration');
     ids.set(id,operation);
     init.signal.addEventListener('abort',()=>ids.delete(id),{once:true});
-    const response=await root.fetch(url,init);
-    return {status:response.status,ok:response.ok,async json(){
-      const body=await response.json();
-      if(body?.control&&(body.control.request_id!==id||body.control.site!==site.siteSlot||body.control.operation!==operation))throw Error('control_unknown');
-      return body;
-    }};
+    const latency = root.ECOPITA_SCREEN_LATENCY;
+    const record = latency?.startCall?.(timing?.operation);
+    if (timing) timing.path = 'fallback';
+    const end = () => latency?.endCall?.(record);
+    if (record) init.signal.addEventListener('abort', end, { once: true });
+    try {
+      const response=await root.fetch(url,init);
+      return {status:response.status,ok:response.ok,async json(){
+        try {
+          const body=await response.json();
+          if(body?.control&&(body.control.request_id!==id||body.control.site!==site.siteSlot||body.control.operation!==operation))throw Error('control_unknown');
+          return body;
+        } finally { init.signal.removeEventListener('abort', end); end(); }
+      }};
+    } catch (error) { init.signal.removeEventListener('abort', end); end(); throw error; }
   }
   function control(ctx, evidence) {
     const id=evidence?.request_id;
@@ -57,13 +66,14 @@
     root.ECOPITA_ORDER_PRE_READ={enabled:Object.fromEntries(orderOps.map(op=>[op,op!=='staff_flags'&&site.enabled?.[op]===true])),config,io};
   }else if(operationForPage[page]&&root.S2FormRead){
     const enabled=operationForPage[page];
-    root.ECOPITA_FORM_SESSION_READ={async read(operation,caseId){
+    root.ECOPITA_FORM_SESSION_READ={async read(operation,caseId,timing){
       if(operation!==enabled||site.enabled?.[operation]!==true||/^(?:CP|EC|HC)-00000000$/.test(String(caseId)))return null;
       if(operation==='quote_lookup'&&new URL(root.location.href).searchParams.has('report_id'))return null;
       let delegate=false;
       const start=context();
-      const one=root.S2FormRead.create({f5,config:{...config,enabled:{[operation]:true}},...io,
-        gasCall(){delegate=true;throw Error('delegate_to_existing_page');},gasFetch:request,
+      const fetchRead = timing ? (url, init) => request(url, init, timing) : request;
+      const one=root.S2FormRead.create({f5,config:{...config,enabled:{[operation]:true}},...io,fetch:fetchRead,
+        gasCall(){delegate=true;throw Error('delegate_to_existing_page');},gasFetch:fetchRead,
         permitDto(dto,{caseId:expected}){return !original.test(JSON.stringify(dto))&&(!dto.case_id||dto.case_id===expected);}
       });
       try {return await one.read(operation,caseId);}

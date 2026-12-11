@@ -3,16 +3,16 @@
 <head>
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-session-read.js"></script>
-<script src="form-direct-read.js"></script>
-<script src="./shared-site-config.js"></script>
-<script src="./form-read-wiring.js"></script>
+<script src="form-direct-read.js?v=20261211-cloud-latency-v1"></script>
+<script src="./shared-site-config.js?v=20261212-s51-doc-v1"></script>
+<script src="./form-read-wiring.js?v=20261211-cloud-latency-v1"></script>
 <script src="./shared-doc-auth-warm.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>領収書発行</title>
 <script src="./shared-auth.js"></script>
 <script src="./shared-gas-call.js?v=20260930-gap-v1"></script>
-<script src="./shared-screen-latency.js?v=20260930-gap-v1"></script>
+<script src="./shared-screen-latency.js?v=20261211-cloud-latency-v1"></script>
 <script src="./write-async-status.js?v=20260930-gap-v1"></script>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -578,6 +578,7 @@ function updateSelectionSummary() {
 
 async function searchReceipt() {
   var screenTiming_ = window.ECOPITA_SCREEN_LATENCY ? window.ECOPITA_SCREEN_LATENCY.begin() : null;
+  var timing = { operation: screenTiming_ }, token = window.ECOPITA_SESSION?.token;
   try {
   var caseId = buildCaseId();
   if (!window.S2FormRead.validCase(caseId)) { showError('search_error', CASE_ID_INVALID_MESSAGE); return; }
@@ -600,15 +601,15 @@ async function searchReceipt() {
 
   try {
     var cloudRead = window.ECOPITA_FORM_SESSION_READ;
-    var result = cloudRead && await cloudRead.read('receipt_lookup', caseId);
-    if (result) result.assertCurrent();
+    var result = cloudRead && await cloudRead.read('receipt_lookup', caseId, timing);
+    if (result) { result.assertCurrent(); timing.path = 'cloud'; }
     var data = result ? result.dto : await formDirectGasRead(gasCall,
       { form_type: 'receipt_lookup', case_id: caseId, p1_sf: 'p1_sf_v1' },
       {
         mode: 'lookup',
         url: GAS_URL,
         onStatus: function(status) { btn.textContent = status; }
-      }
+      }, timing
     );
     if (data.case_id_valid === false) {
       showError('search_error', CASE_ID_INVALID_MESSAGE);
@@ -726,7 +727,12 @@ async function searchReceipt() {
     btn.textContent = '検索';
   }
   } finally {
-    try { if (window.ECOPITA_SCREEN_LATENCY) window.ECOPITA_SCREEN_LATENCY.finish(screenTiming_, data, { url: GAS_URL }); } catch (ignored) {}
+    try {
+      var latency = window.ECOPITA_SCREEN_LATENCY;
+      if (timing.path !== 'cloud') latency?.finish(screenTiming_, data, { url: GAS_URL });
+      if (data) latency?.finishCloud?.(screenTiming_,{scene:'receipt_lookup',path:timing.path,serverMs:null,
+        endpoint:window.ECOPITA_LATENCY_CLOUD_URL,token:token});
+    } catch (ignored) {}
   }
 }
 
@@ -818,6 +824,25 @@ function hideReceiptPreview() {
   window.scrollTo(0, 0);
 }
 
+async function submitSavedDocument_(operation, saved, payload, legacy, target) {
+  var config = window.ECOPITA_DOCUMENT_COMMAND;
+  if (config?.enabled !== true || window.ECOPITA_SITE?.group !== 'main') return false;
+  var session = window.ECOPITA_SESSION;
+  if (!session || session.isAdmin === true || String(session.role || '').toLowerCase() === 'admin' ||
+      saved.dummy_case || saved.command || !session.token) return false;
+  var documents;
+  try { documents = await import('./document-command.mjs'); }
+  catch (error) { return false; }
+  var result = await documents.submitSavedDocument({operation,saved,payload,legacy,session,
+    baseUrl:window.ECOPITA_ORDER_COMMAND?.baseUrl,fetcher:window.fetch.bind(window),
+    makeId:function() { return crypto.randomUUID(); }});
+  if (result.state === 'legacy') return true;
+  document.getElementById("receipt_done_title").textContent = "✅ 領収書を保存しました";
+  target.textContent = result.state === 'completed' ? '書類の送信が完了しました。' :
+    '送信状況を確認できませんでした。再発行せず、送信状況を確認してください。';
+  return true;
+}
+
 async function issueReceipt() {
   var screenTiming_ = window.ECOPITA_SCREEN_LATENCY ? window.ECOPITA_SCREEN_LATENCY.begin() : null;
   try {
@@ -878,7 +903,11 @@ async function issueReceipt() {
     window.scrollTo(0, 0);
 
     var asyncPayload = Object.assign({}, data, payload, { form_type: 'receipt_async' });
-    fetch(GAS_URL, { method: 'POST', keepalive: true, body: JSON.stringify(asyncPayload) }).catch(function(){});
+    if (!await submitSavedDocument_('receipt', data, payload, function() {
+      fetch(GAS_URL, { method: 'POST', keepalive: true, body: JSON.stringify(asyncPayload) }).catch(function(){});
+    }, document.getElementById('receipt_done_detail'))) {
+      fetch(GAS_URL, { method: 'POST', keepalive: true, body: JSON.stringify(asyncPayload) }).catch(function(){});
+    }
   } catch(e) {
     showError('preview_error', gasCallErrorMessage(e));
     btn.disabled = false;

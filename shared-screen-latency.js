@@ -12,6 +12,7 @@
   function begin(options) {
     try {
       var operation = { start: now(), ended: false, calls: 0, records: [], spans: [], spanCount: 0 };
+      if (options && valid(operation.start - options.cloudStartedAt)) operation.cloudStartedAt = options.cloudStartedAt;
       if (options && options.independent === true) return operation;
       if (active) active.ambiguous = true;
       active = operation;
@@ -58,15 +59,15 @@
       sum += Math.max(0,r[1]-Math.max(end,r[0])); end = Math.max(end,r[1]);
     }); return sum;
   }
-  function breakdown(operation, main, serverMs, end) {
+  function breakdown(operation, main, serverMs, end, startedAt = operation.start) {
     if (operation.ambiguous || !operation.records.length) return null;
     var first = operation.records[0].start;
     var all = [], fetches = [], values = { schema: 1, calls: operation.calls, truncated: Math.max(0,operation.calls-20) };
     function interval(start, stop) {
-      if (!valid(start-operation.start) || !valid(stop-start) || stop>end) throw Error('invalid clock');
+      if (!valid(start-startedAt) || !valid(stop-start) || stop>end) throw Error('invalid clock');
       return [start, stop];
     }
-    values.pre_ms = first-operation.start; all.push(interval(operation.start,first));
+    values.pre_ms = first-startedAt; all.push(interval(startedAt,first));
     values.fetch_total_ms = 0; values.pending_calls = 0;
     operation.records.forEach(function(r) {
       if (typeof r.end !== 'number') { values.pending_calls++; return; }
@@ -81,7 +82,7 @@
     var last = operation.records.reduce(function(n,r) { return typeof r.end==='number'?Math.max(n,r.end):n; },first);
     if (values.truncated || values.pending_calls) last = operation.finishedAt;
     values.render_ms = end-last; all.push(interval(last,end));
-    values.other_ms = end-operation.start-union(all);
+    values.other_ms = end-startedAt-union(all);
     if (main && main.operation===operation && typeof main.end==='number' && main.end-main.start>=serverMs) {
       values.main_fetch_ms=main.end-main.start; values.transport_ms=values.main_fetch_ms-serverMs;
     }
@@ -194,6 +195,57 @@
       });
     } catch (ignored) {}
   }
+  function wrapCall(operation, callback, cloud) {
+    if (!operation) return callback;
+    return async function() {
+      var record = startCall(operation);
+      if (cloud && record) operation.cloudCall = record;
+      try { return await callback.apply(this, arguments); }
+      finally { endCall(record); }
+    };
+  }
+  function finishCloud(operation, info) {
+    try {
+      if (!operation || operation.cloudFinished || !info || !['cloud', 'fallback'].includes(info.path)) return;
+      operation.cloudFinished = true;
+      if (!operation.ended) {
+        operation.finishedAt = now();
+        operation.ended = true;
+        if (active === operation) active = null;
+      }
+      var scene = info.scene, path = info.path, token = info.token;
+      var serverMs = path === 'cloud' && valid(info.serverMs) ? Math.round(info.serverMs) : null;
+      if (!['business_portal_json','receipt_lookup','quote_lookup','reserve_lookup','company_dashboard'].includes(scene) ||
+          typeof token !== 'string' || !/^[A-Za-z0-9._~-]{1,4096}$/.test(token) || !info.endpoint ||
+          (root.document && root.document.hidden)) return;
+      var target = new URL(info.endpoint);
+      if (target.protocol !== 'https:' || !target.hostname.endsWith('.run.app') || target.port ||
+          target.username || target.password || target.pathname !== '/v1/latency-browser' ||
+          target.search || target.hash) return;
+      root.requestAnimationFrame(function() {
+        try {
+          if (root.document && root.document.hidden) return;
+          root.requestAnimationFrame(function() {
+            try {
+              if (root.document && root.document.hidden) return;
+              var end = now(), startedAt = operation.cloudStartedAt ?? operation.start;
+              var browserMs = Math.round(end - startedAt);
+              if (!valid(browserMs) || (serverMs !== null && browserMs < serverMs)) return;
+              var detail = null;
+              try {
+                detail = breakdown(operation, serverMs === null ? null : operation.cloudCall, serverMs, end, startedAt);
+              } catch (ignored) {}
+              var fields = { sample_id: root.crypto.randomUUID(), scene: scene, path: path,
+                browser_ms: browserMs, server_ms: serverMs, breakdown: detail };
+              Promise.resolve(root.fetch(target.href, { method: 'POST', mode: 'cors', credentials: 'omit',
+                redirect: 'error', referrerPolicy: 'no-referrer', keepalive: true, headers: { authorization: 'Bearer ' + token,
+                  'content-type': 'application/json' }, body: JSON.stringify(fields) })).catch(function() {});
+            } catch (ignored) {}
+          });
+        } catch (ignored) {}
+      });
+    } catch (ignored) {}
+  }
   function watchOrderAsync(endpoint, credential) {
     if (!endpoint || !credential) return null;
     var document = root.document, started = now(), finished = false;
@@ -219,5 +271,5 @@
     return finish;
   }
 
-  root.ECOPITA_SCREEN_LATENCY = { watchOrderAsync: watchOrderAsync, relayRequest: relayRequest, relayResponse: relayResponse, begin: begin, finish: finish, capture: capture, startCall: startCall, endCall: endCall, bind: bind, bindResponse: bindResponse, mark: mark, endMark: endMark };
+  root.ECOPITA_SCREEN_LATENCY = { watchOrderAsync: watchOrderAsync, relayRequest: relayRequest, relayResponse: relayResponse, begin: begin, finish: finish, finishCloud: finishCloud, wrapCall: wrapCall, capture: capture, startCall: startCall, endCall: endCall, bind: bind, bindResponse: bindResponse, mark: mark, endMark: endMark };
 })(window);

@@ -1,15 +1,16 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<script src="./shared-site-config.js"></script>
+<script src="./shared-site-config.js?v=20261211-cloud-latency-v1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>予約日管理</title>
 <script src="./shared-auth.js"></script>
 <script src="./shared-gas-call.js?v=20260914-read-v1"></script>
+<script src="./shared-screen-latency.js?v=20261211-cloud-latency-v1"></script>
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-session-read.js"></script>
-<script src="./form-read-wiring.js"></script>
+<script src="./form-read-wiring.js?v=20261211-cloud-latency-v1"></script>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--green:#2e7d32;--green-dark:#1b5e20;--bg:#f5f7fa;--card:#fff;--text:#1a1a1a;--text-sub:#5f6368;--border:#dce1e8;--radius:14px;--red:#c62828;--orange:#e65100}
@@ -199,6 +200,8 @@ function showError(elId, msg) {
 async function doSearch() {
   var id = buildCaseId();
   if (!window.S2FormRead.validCase(id)) return;
+  var latency = window.ECOPITA_SCREEN_LATENCY, token = window.ECOPITA_SESSION?.token;
+  var timing = { operation: latency?.begin({independent:true}) };
   var btn = document.getElementById('btn_search');
   btn.disabled = true; btn.textContent = '検索中...';
   document.getElementById('error_msg').style.display = 'none';
@@ -208,12 +211,14 @@ async function doSearch() {
 
   try {
     var cloudRead = window.ECOPITA_FORM_SESSION_READ;
-    var result = cloudRead && await cloudRead.read('reserve_lookup', id);
-    if (result) result.assertCurrent();
-    var r = result ? result.dto : await gasCall(
+    var result = cloudRead && await cloudRead.read('reserve_lookup', id, timing);
+    if (result) { result.assertCurrent(); timing.path = 'cloud'; }
+    var readGas = function() { return gasCall(
       { form_type: 'reserve_lookup', case_id: id, p1_sf: 'p1_sf_v1' },
       { mode: 'lookup', url: GAS_URL, onStatus: function(status) { btn.textContent = status; } }
-    );
+    ); };
+    var readTimed = latency?.wrapCall?.(timing.operation,readGas)||readGas;
+    var r = result ? result.dto : await readTimed();
     if (r.case_id_valid === false) { showError('error_msg', CASE_ID_INVALID_MESSAGE); }
     else if (!r.ok) { showError('error_msg', r.error || '案件が見つかりません'); }
     else { renderCaseInfo(r); if (result) result.rendered(); }
@@ -222,6 +227,8 @@ async function doSearch() {
     showError('error_msg', dummyDenied ? 'ダミー案件番号ではこの画面は試せません' : '通信エラーが発生しました');
   }
   btn.disabled = false; btn.textContent = '検索';
+  try { if (r) latency?.finishCloud?.(timing.operation,{scene:'reserve_lookup',path:timing.path,serverMs:null,
+    endpoint:window.ECOPITA_LATENCY_CLOUD_URL,token:token}); } catch (ignored) {}
 }
 
 function escHtml_(value) { return String(value == null ? "" : value).replace(/[&<>"']/g, function(c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
