@@ -2458,7 +2458,13 @@ async function doSubmit() {
   var orderCommand_ = window.ECOPITA_ORDER_COMMAND;
   var orderSession_ = window.ECOPITA_SESSION;
   var orderShadow_ = orderCommand_?.mode === 'shadow';
-  if (window.ECOPITA_SITE?.group === 'main' && orderCommand_ && orderCommand_.enabled === true && orderCommand_.mode !== 'off' &&
+  var orderGroup_ = window.ECOPITA_SITE?.group;
+  var companyOrder_ = typeof orderGroup_ === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(orderGroup_) &&
+    orderGroup_ !== 'main' && /^site_[2-8]$/.test(orderCommand_?.siteSlot ?? '') &&
+    (!window.ECOPITA_FORM_READ_SITE?.siteSlot || orderCommand_.siteSlot === window.ECOPITA_FORM_READ_SITE.siteSlot) &&
+    orderCommand_.groupId === orderGroup_ &&
+    orderSession_?.groupId === orderGroup_ && ['shadow','primary'].includes(orderCommand_.mode);
+  if ((orderGroup_ === 'main' || companyOrder_) && orderCommand_ && orderCommand_.enabled === true && orderCommand_.mode !== 'off' &&
       orderSession_ && orderSession_.role === 'member' && typeof orderSession_.token === 'string' && orderSession_.token &&
       !/^RM-/.test(payload.case_id || '') && typeof payload.contract_id === 'string' &&
       payload.contract_id.length === 18 && /^AC-[0-9]{6}-[0-9]{4}-[0-9A-Z]{3}$/.test(payload.contract_id)) {
@@ -2487,6 +2493,9 @@ async function doSubmit() {
           if (window.ECOPITA_SESSION !== orderSession_) throw Error('session_changed');
           const response = await window.fetch(root + path, {...options,redirect:'error',signal:AbortSignal.timeout(15000)});
           const reply = await response.json();
+          if (path === 'order' && [403,404,409,423].includes(response.status) &&
+              reply.contract === 'f5-command-fake-v1' && reply.admission === 'not_started' &&
+              (!Object.hasOwn(reply,'operationId') || reply.operationId === operationId)) return {state:'legacy_only'};
           return response.ok && reply.contract === 'f5-command-fake-v1' && reply.operationId === operationId ? reply : {};
         };
         if (window.ECOPITA_SESSION !== orderSession_) return;
