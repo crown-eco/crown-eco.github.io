@@ -94,7 +94,7 @@ tbody tr.overdue{background:rgba(248,113,113,.06);}
 </style>
 <script src="./shared-gas-call.js?v=20260914-read-v1"></script>
 <script src="./shared-portal-company.js"></script>
-<script src="./shared-screen-latency.js?v=20260924-1"></script>
+<script src="./shared-screen-latency.js?v=20261213-company-samples"></script>
 </head>
 <body>
 <div class="controls" id="companyControls" style="display:none">
@@ -259,7 +259,10 @@ async function fetchData(retryCount, revokedRetried){
     if(company && !company.accept(json,request))return;
     render(json);document.getElementById('loadingScreen').style.display='none';document.getElementById('mainScreen').style.display='block';
     displaySave_(request,json);displayStatus_(displayStamp_(Date.now())+'・更新済み');
-    try{if(window.ECOPITA_SCREEN_LATENCY){window.ECOPITA_SCREEN_LATENCY.bindResponse(json,response);window.ECOPITA_SCREEN_LATENCY.finish(screenTiming_,json,{url:GAS_URL,portal:true,token:request.token});}}catch(e){}
+    try{if(window.ECOPITA_SCREEN_LATENCY){window.ECOPITA_SCREEN_LATENCY.bindResponse(json,response);window.ECOPITA_SCREEN_LATENCY.finish(screenTiming_,json,{
+      url:GAS_URL,portal:true,token:request.token,
+      expectedScenes:window.ECOPITA_SCREEN_LATENCY.companySampleSite?.() ? ['business_portal_cases_cache_hit','business_portal_cases_cache_miss'] : null
+    });}}catch(e){}
     
   }catch(e){displayFailure_(request,e.message||'通信エラー');}
   

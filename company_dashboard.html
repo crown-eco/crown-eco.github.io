@@ -180,7 +180,7 @@ thead th.num,thead th.num .sort-btn{justify-content:flex-end}
 }
 </style>
 <script src="./shared-gas-call.js?v=20260914-read-v1"></script>
-<script src="./shared-screen-latency.js?v=20261211-cloud-latency-v1"></script>
+<script src="./shared-screen-latency.js?v=20261213-company-samples"></script>
 </head>
 <body>
 <div id="loadingState" class="state">
@@ -1376,6 +1376,7 @@ async function loadDashboard_(interactionStartedAt) {
   var requestStartedAt = Number(interactionStartedAt);
   if (!isFinite(requestStartedAt) || requestStartedAt < 0) requestStartedAt = dashboardPerformanceNow_();
   var latency = window.ECOPITA_SCREEN_LATENCY;
+  var rendered = false;
   var timing = { operation: latency?.begin({independent:true,cloudStartedAt:requestStartedAt}) };
   showState_('loading');
   var range = rangeFromState_();
@@ -1435,6 +1436,7 @@ async function loadDashboard_(interactionStartedAt) {
     if (!isGroupDashboard_()) renderCrossTable_();
     showTabView_(STATE.viewTab);
     showState_('app');
+    rendered = true;
     renderSnapshotAsOf_(res);
     if (window.DashboardAnalytics) window.DashboardAnalytics.refresh(res, STATE);
     scheduleDashboardClientTiming_(requestVersion, requestStartedAt, fetchStartedAt, responseReceivedAt);
@@ -1443,7 +1445,12 @@ async function loadDashboard_(interactionStartedAt) {
     if (requestVersion !== STATE.dashboardRequestVersion) return;
     showState_('error', '読み込みに失敗しました', err.message || String(err));
   } finally {
-    try { if (res && requestVersion === STATE.dashboardRequestVersion) latency?.finishCloud?.(timing.operation,{
+    try {
+      if (res && requestVersion === STATE.dashboardRequestVersion && siteGroup_() && latency?.companySampleSite?.() && !timing.path) {
+        if (rendered && SESSION?.token === payload.token) latency?.finish(timing.operation, res, {
+          url:GAS_API_URL, token:payload.token, expectedScenes:['company_dashboard']
+        });
+      } else if (res && requestVersion === STATE.dashboardRequestVersion) latency?.finishCloud?.(timing.operation,{
       scene:'company_dashboard',path:timing.path,serverMs:timing.serverMs??null,
       endpoint:window.ECOPITA_LATENCY_CLOUD_URL,token:payload.token}); } catch (ignored) {}
   }

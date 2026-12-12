@@ -26,13 +26,13 @@
     },
     {
       "path": "cases.html",
-      "size": 30412,
-      "sha256": "c84c57426da746eb64a5caaafca1429362349bba0ecae90d68c956b42063b6af"
+      "size": 30592,
+      "sha256": "5d2e7e98914b00d6dd5ccbc547e05a5afd6e00d67c33fb2dbfa21da2c7fb56c9"
     },
     {
       "path": "company_dashboard.html",
-      "size": 92014,
-      "sha256": "914b948f7af4f6a2abcfc5c5e5c44d89446e5af4bdd5e150b6e5c7bd37913824"
+      "size": 92402,
+      "sha256": "34e86ad9e1130575b9b7dbdb062ef464aec9ca9e975c3420de7665a920980a17"
     },
     {
       "path": "dashboard-analytics-core.js",
@@ -146,8 +146,8 @@
     },
     {
       "path": "reward.html",
-      "size": 53254,
-      "sha256": "467130dae0f8b0c0daceae4b3db61ad703e7cb643a9924b0c538ddcdcb87cb5c"
+      "size": 53952,
+      "sha256": "8c7c9fd887ae98656dc9b0d5a286940b9e44d4054274d9d79a496d32663f92cc"
     },
     {
       "path": "shared-auth.js",
@@ -196,8 +196,8 @@
     },
     {
       "path": "shared-screen-latency.js",
-      "size": 15711,
-      "sha256": "b9f7179534d6c7b74af6a94793d3fe3c1cee9e828efcc17d83cb7c3fec47a29c"
+      "size": 16080,
+      "sha256": "76ba095487dbf1470c1900d3727d2b6d37de3d463abd4cb9a2573054b10003d2"
     },
     {
       "path": "shared-site-config.js",
@@ -208,6 +208,32 @@
       "path": "write-async-status.js",
       "size": 6820,
       "sha256": "36a0090a9b08a4ba314a6f1f346fb8f78572faec6e4514beb1aa4423c0435286"
+    }
+  ],
+  "file_sources": [
+    {
+      "path": "cases.html",
+      "source_commit": "c06150d26b959d93077d04e4cbe99ff5e0b4efeb",
+      "source_sha256": "07f7507087a187b6f5727c634c40968e78f1b7054ca5c064d2d68d9e2e787ff7",
+      "sha256": "5d2e7e98914b00d6dd5ccbc547e05a5afd6e00d67c33fb2dbfa21da2c7fb56c9"
+    },
+    {
+      "path": "company_dashboard.html",
+      "source_commit": "c06150d26b959d93077d04e4cbe99ff5e0b4efeb",
+      "source_sha256": "04b6e4201f28fe3fa5ed56af8ee3e673f89b9ac256d8fe11e2b520e2199dc663",
+      "sha256": "34e86ad9e1130575b9b7dbdb062ef464aec9ca9e975c3420de7665a920980a17"
+    },
+    {
+      "path": "reward.html",
+      "source_commit": "c06150d26b959d93077d04e4cbe99ff5e0b4efeb",
+      "source_sha256": "5e01bc9b7298a2e0f11144578d9e1f1238daeb961df2163c43a00514322539e8",
+      "sha256": "8c7c9fd887ae98656dc9b0d5a286940b9e44d4054274d9d79a496d32663f92cc"
+    },
+    {
+      "path": "shared-screen-latency.js",
+      "source_commit": "c06150d26b959d93077d04e4cbe99ff5e0b4efeb",
+      "source_sha256": "76ba095487dbf1470c1900d3727d2b6d37de3d463abd4cb9a2573054b10003d2",
+      "sha256": "76ba095487dbf1470c1900d3727d2b6d37de3d463abd4cb9a2573054b10003d2"
     }
   ]
 }

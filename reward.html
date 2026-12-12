@@ -121,7 +121,7 @@ table{width:100%;border-collapse:collapse;font-size:.88rem;table-layout:fixed}th
 }
 </style>
 <script src="./shared-gas-call.js?v=20260930-gap-v1"></script>
-<script src="./shared-screen-latency.js?v=20260930-gap-v1"></script>
+<script src="./shared-screen-latency.js?v=20261213-company-samples"></script>
 </head>
 <body>
 <div class="loading" id="loading"><div style="text-align:center"><div class="spinner" style="margin:0 auto"></div><div style="margin-top:12px;color:var(--text2);font-size:14px">データを読み込み中...</div></div></div>
@@ -211,6 +211,9 @@ async function callApi(payload){
     if (['bootstrap','changeDate','viewReferree'].indexOf(payload.action) < 0) return {ok:false,error:'この操作は使いません'};
     var query = new URLSearchParams({mode:'group_reward',token:payload.sessionToken||'',siteGroup:window.ECOPITA_SITE.group,action:payload.action});
     ['startDate','targetStaffId','referreeStaffId'].forEach(function(k){if(payload[k])query.set(k,payload[k]);});
+    if (window.ECOPITA_SCREEN_LATENCY?.companySampleSite?.() && ['bootstrap','changeDate'].includes(payload.action)) {
+      query.set('browser_reward_sample', '1');
+    }
     var groupResp=await gasReadFetch(GROUP_REWARD_API_URL+'?'+query.toString(),{redirect:'follow'},{onStatus:gasReadStatusTarget('appErr')});
     try{var groupData=JSON.parse(await groupResp.text()); try { if(window.ECOPITA_SCREEN_LATENCY)window.ECOPITA_SCREEN_LATENCY.bindResponse(groupData,groupResp); } catch(ignored) {} return groupData}catch(e){throw new Error('サーバーからの応答が不正です。')}
   }
@@ -394,6 +397,7 @@ function showTotpErr_(id,msg){var el=document.getElementById(id);if(!el)return;e
 // 既存関数（変更なし）
 // ================================================================
 async function bootstrap(){
+  var companyMeter = window.ECOPITA_SCREEN_LATENCY?.companySampleSite?.() === true, meterToken = token, rendered = false;
   var screenTiming_ = window.ECOPITA_SCREEN_LATENCY ? window.ECOPITA_SCREEN_LATENCY.begin() : null;
   try {
   if(!token||busy)return;var s=++seq;latest=s;setBusy(true);document.getElementById('loading').classList.add('on');document.getElementById('appErr').textContent='';
@@ -411,14 +415,18 @@ async function bootstrap(){
     else{document.getElementById('lblUser').textContent=r.displayName+'（'+r.staffId+'）';}
     updatePreviewControls(r);
     buildTabs();renderOwn();
+    rendered = true;
   }catch(e){if(s!==latest)return;document.getElementById('loading').classList.remove('on');setBusy(false);handleErr(e.message)}
   } finally {
-    try { if (window.ECOPITA_SCREEN_LATENCY) window.ECOPITA_SCREEN_LATENCY.finish(screenTiming_, s === latest ? r : null, { url: GAS_API_URL, token: token }); } catch (ignored) {}
+    try { if (window.ECOPITA_SCREEN_LATENCY) window.ECOPITA_SCREEN_LATENCY.finish(screenTiming_, s === latest && (!companyMeter || rendered && meterToken === token) ? r : null, {
+      url:GAS_API_URL, token:token, expectedScenes:companyMeter ? ['bootstrap'] : null
+    }); } catch (ignored) {}
   }
 }
 
 async function reload(){
   if(currentData===null)return bootstrap();
+  var companyMeter = window.ECOPITA_SCREEN_LATENCY?.companySampleSite?.() === true, meterToken = token, rendered = false;
   var screenTiming_ = window.ECOPITA_SCREEN_LATENCY ? window.ECOPITA_SCREEN_LATENCY.begin() : null;
   try {
   if(!token||busy)return;var s=++seq;latest=s;setBusy(true);document.getElementById('loading').classList.add('on');document.getElementById('appErr').textContent='';
@@ -435,9 +443,12 @@ async function reload(){
     updatePreviewControls(r);
     document.getElementById('startDate').value=r.startDate;updateDateRange(r.startDate);
     if(activeTab==='own')renderOwn();
+    rendered = true;
   }catch(e){if(s!==latest)return;document.getElementById('loading').classList.remove('on');setBusy(false);handleErr(e.message)}
   } finally {
-    try { if (window.ECOPITA_SCREEN_LATENCY) window.ECOPITA_SCREEN_LATENCY.finish(screenTiming_, s === latest ? r : null, { url: GAS_API_URL, token: token }); } catch (ignored) {}
+    try { if (window.ECOPITA_SCREEN_LATENCY) window.ECOPITA_SCREEN_LATENCY.finish(screenTiming_, s === latest && (!companyMeter || rendered && meterToken === token) ? r : null, {
+      url:GAS_API_URL, token:token, expectedScenes:companyMeter ? ['changeDate'] : null
+    }); } catch (ignored) {}
   }
 }
 

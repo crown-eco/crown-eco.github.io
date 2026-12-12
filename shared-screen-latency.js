@@ -6,6 +6,10 @@
     'business_portal_login_cache_hit', 'business_portal_login_cache_miss',
     'business_portal_json_cache_hit', 'business_portal_json_cache_miss',
     'business_portal_cases_cache_hit', 'business_portal_cases_cache_miss'];
+  function companySampleSite() {
+    var site = root.ECOPITA_FORM_READ_SITE;
+    return !!site && site.groupId === root.ECOPITA_SITE?.group && ['site_2','site_3'].includes(site.siteSlot);
+  }
   function now() { return root.performance.now(); }
   function valid(value) { return typeof value === 'number' && isFinite(value) && value >= 0 && value <= 600000; }
   var active = null, responses = new WeakMap();
@@ -161,6 +165,8 @@
       if (active === operation) active = null;
       var sample = response && response._latency_sample;
       if (!sample || scenes.indexOf(sample.scene) < 0 || !valid(sample.server_ms)) return;
+      if (options && options.expectedScenes &&
+          (response.ok !== true || !options.expectedScenes.includes(sample.scene))) return;
       // Snapshot only the fixed diagnostic fields; don't retain the business DTO.
       var scene = sample.scene, serverMs = sample.server_ms, main = responses.get(response);
       options = options || {};
@@ -271,5 +277,5 @@
     return finish;
   }
 
-  root.ECOPITA_SCREEN_LATENCY = { watchOrderAsync: watchOrderAsync, relayRequest: relayRequest, relayResponse: relayResponse, begin: begin, finish: finish, finishCloud: finishCloud, wrapCall: wrapCall, capture: capture, startCall: startCall, endCall: endCall, bind: bind, bindResponse: bindResponse, mark: mark, endMark: endMark };
+  root.ECOPITA_SCREEN_LATENCY = { companySampleSite: companySampleSite, watchOrderAsync: watchOrderAsync, relayRequest: relayRequest, relayResponse: relayResponse, begin: begin, finish: finish, finishCloud: finishCloud, wrapCall: wrapCall, capture: capture, startCall: startCall, endCall: endCall, bind: bind, bindResponse: bindResponse, mark: mark, endMark: endMark };
 })(window);
