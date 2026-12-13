@@ -220,6 +220,54 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
     }
     if (flag === 'shadow') {
       var baseline = existing();
+      if (op === 'reward' && root.ECOPITA_SITE.group !== 'main' &&
+          ['bootstrap','changeDate','viewReferree'].includes(payload.action)) {
+        var rewardAction = payload.action;
+        var rewardFields = ['ok','groupReward','readOnly','groupId','groupAdmin','isAdmin','royaltyLabel',
+          'groupRoyaltyLabel','referrerLabel','referreeLabel','referralSheetName','staffId','displayName',
+          'viewStaffId','refName','startDate','viewableMembers','weeks','referrees','referralReward','rateIssues','rateWarnings'];
+        function rewardCanonical(value) {
+          if (Array.isArray(value)) return value.map(rewardCanonical);
+          if (value && typeof value === 'object') return Object.fromEntries(
+            Object.keys(value).sort().map(key => [key,rewardCanonical(value[key])]));
+          return value;
+        }
+        function rewardSnapshot(value) {
+          if (value?.ok === true) return rewardFields.map(key => JSON.stringify(rewardCanonical(value[key])));
+          if (value?.ok !== false || value.retryable === true) return null;
+          var code = value.reason || value.error;
+          return ['group_site_forbidden','permission_denied','session_revoked','session_expired','auth_version_changed',
+            'TARGET_ACCESS_REVOKED','セッション無効。再ログインしてください','ログインが必要です',
+            'セッション期限切れ。再ログインしてください','権限が変更されました。再ログインしてください',
+            '再ログインしてください'].includes(code) ? 'denied' : null;
+        }
+        var rewardLegacy;
+        try {
+          rewardLegacy = baseline && typeof baseline.then === 'function'
+            ? baseline.then(rewardSnapshot).catch(function() { return null; }) : rewardSnapshot(baseline);
+        } catch (_) { rewardLegacy = null; }
+        Promise.resolve().then(async function() {
+          if (!active()) return;
+          var response = await read();
+          if (response.status !== 200) return;
+          var cloud = await response.json();
+          if (cloud?.contract !== 'f5-fake-v1' || cloud.state !== 'ready' || cloud.mode !== 'shadow' ||
+              typeof cloud.value?.f5_compare_id !== 'string' || !valid(op,payload,cloud.value,group)) return;
+          var legacy = await rewardLegacy;
+          if (!legacy || !active()) return;
+          var binding = {action:rewardAction,comparison_id:cloud.value.f5_compare_id};
+          if (legacy === 'denied') binding.outcome = 'gas_denied';
+          else binding.differences = rewardFields.filter((key,index) =>
+            legacy[index] !== JSON.stringify(rewardCanonical(cloud.value[key])));
+          await root.fetch(service+'/interface/f5/company/read/reward/compare', {
+            method:'POST',headers:{'Content-Type':'application/json','X-Read-Contract':'f5-fake-v1',
+              'X-Request-ID':root.crypto.randomUUID(),Authorization:'Bearer '+token},
+            mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+            cache:'no-store',signal:AbortSignal.timeout(5000),body:JSON.stringify({operation:op,payload:binding})
+          });
+        }).catch(function() {});
+        return baseline;
+      }
       var common = ['ok','is_admin','selectedStaffId','viewableMembers','rows','groupId','groupAdmin',
         'groupViewAll','royaltyLabel','groupRoyaltyLabel','preview_as','preview_viewers','groupRewardHidden'];
       var fields = op === 'portal' ? common.concat(['staff_name','summary','global_summary','payment_summary','groups']) :
