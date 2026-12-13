@@ -220,7 +220,68 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
     }
     if (flag === 'shadow') {
       var baseline = existing();
-      Promise.resolve().then(function() { if (active()) return read(); }).catch(function(){});
+      var common = ['ok','is_admin','selectedStaffId','viewableMembers','rows','groupId','groupAdmin',
+        'groupViewAll','royaltyLabel','groupRoyaltyLabel','preview_as','preview_viewers','groupRewardHidden'];
+      var fields = op === 'portal' ? common.concat(['staff_name','summary','global_summary','payment_summary','groups']) :
+        op === 'cases' ? common : null;
+      if (!fields || root.ECOPITA_SITE.group === 'main') {
+        Promise.resolve().then(function() { if (active()) return read(); }).catch(function(){});
+        return baseline;
+      }
+      function canonical(value) {
+        if (Array.isArray(value)) return value.map(canonical);
+        if (value && typeof value === 'object') return Object.fromEntries(
+          Object.keys(value).sort().map(key => [key,canonical(value[key])]));
+        return value;
+      }
+      function snapshot(value) {
+        if (value?.ok === true) return fields.map(key => JSON.stringify(canonical(value[key])));
+        if (value?.ok !== false || value.retryable === true) return null;
+        // Only explicit GAS access refusals; an unavailable or unknown result cannot testify to denial.
+        if (value.reason) {
+          return ['group_site_forbidden','permission_denied','session_revoked','session_expired','auth_version_changed']
+            .includes(value.reason) ? 'denied' : null;
+        }
+        return ['TARGET_ACCESS_REVOKED','セッション無効。再ログインしてください','セッション期限切れ。再ログインしてください',
+          '権限が変更されました。再ログインしてください','再ログインしてください'].includes(value.error) ? 'denied' : null;
+      }
+      // Capture before returning the original GAS answer to the renderer.
+      var gasSnapshot;
+      try {
+        gasSnapshot = baseline && typeof baseline.then === 'function'
+          ? baseline.then(snapshot).catch(function(){ return null; }) : snapshot(baseline);
+      } catch (_) { gasSnapshot = null; }
+      Promise.resolve().then(async function() {
+        if (!active()) return;
+        var response = await read();
+        var status = response.status;
+        if (![200,400,401,403].includes(status)) return;
+        // Consume the Cloud response within its fetch deadline even when GAS takes longer.
+        var cloud = status === 200 ? await response.json() : null;
+        var legacy = await gasSnapshot;
+        if (!legacy || !active()) return;
+        var comparison;
+        if (status === 200) {
+          if (cloud?.contract !== 'f5-fake-v1' || cloud.state !== 'ready' || cloud.mode !== 'shadow' ||
+              typeof cloud.comparison_id !== 'string' || !valid(op,payload,cloud.value,group)) return;
+          if (legacy === 'denied') {
+            comparison = {outcome:'gas_denied',comparison_id:cloud.comparison_id};
+          } else {
+            var differences = fields.filter((key, index) =>
+              legacy[index] !== JSON.stringify(canonical(cloud.value[key])));
+            comparison = {differences:differences,comparison_id:cloud.comparison_id};
+          }
+        } else {
+          if (legacy === 'denied') return;
+          comparison = {outcome:status === 400 ? 'cloud_invalid' : 'cloud_denied'};
+        }
+        await root.fetch(service+'/interface/f5/company/read/'+op+'/compare', {
+          method:'POST',headers:{'Content-Type':'application/json','X-Read-Contract':'f5-fake-v1',
+            'X-Request-ID':root.crypto.randomUUID(),Authorization:'Bearer '+token},
+          mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',
+          signal:AbortSignal.timeout(5000),body:JSON.stringify({operation:op,payload:comparison})
+        });
+      }).catch(function(){});
       return baseline;
     }
     async function fallback() {
