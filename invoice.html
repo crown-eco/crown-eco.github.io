@@ -419,7 +419,11 @@ async function doSearch() {
       });
     }
     var f5=window.ECOPITA_MAIN_SCREEN_F5;
-    var r=f5 ? await f5.load({operation:'contract_list',config:window.ECOPITA_MAIN_SCREEN_READS?.contract_list,
+    var companyGroup=window.ECOPITA_SITE?.group, companyRead=window.ECOPITA_COMPANY_READ;
+    var companyShadow=companyGroup && companyGroup!=='main' && companyRead?.mode?.('contract_list',companyGroup)==='shadow';
+    var r=companyShadow ? await companyRead.load('contract_list',companyGroup,window.ECOPITA_SESSION?.token,{case_id:id},
+      function(){return lookupVersion===invoiceContractLookupVersion_&&id===searchCaseId;},legacyContractList) :
+      f5 ? await f5.load({operation:'contract_list',config:window.ECOPITA_MAIN_SCREEN_READS?.contract_list,
       token:window.ECOPITA_SESSION?.token,payload:{case_id:id},
       isCurrent:function(){return lookupVersion===invoiceContractLookupVersion_&&id===searchCaseId;},
       currentToken:function(){return window.ECOPITA_SESSION?.token;},

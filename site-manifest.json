@@ -106,8 +106,8 @@
     },
     {
       "path": "invoice.html",
-      "size": 78190,
-      "sha256": "5f6e9676029d6780de04a4f014db8e82d979cb888914f8f165c055fcf9b9da98"
+      "size": 78636,
+      "sha256": "fe97dc67819b4c23515339b99392b89c21bc46876a7a53b9168001f9be397baa"
     },
     {
       "path": "kanri-fix/index.html",
@@ -211,8 +211,8 @@
     },
     {
       "path": "shared-site-config.js",
-      "size": 21807,
-      "sha256": "005fddbee12db5e933137f54ff1ec1ee9740ffb438d97be4c2f46bee5d316467"
+      "size": 24314,
+      "sha256": "35fc4d42f9b00d10c4d6265790f8968a22d4e05de6cc0a73ca41ccb9d292415b"
     },
     {
       "path": "write-async-status.js",
@@ -246,6 +246,12 @@
       "sha256": "62c3465413a681ccb2855846f9dc772e1cf5c6cec1c383e6ce5962f4391fabd8"
     },
     {
+      "path": "invoice.html",
+      "source_commit": "78ee8c0c82ef4a73a2c44247da520ff2662a3732",
+      "source_sha256": "3aca93052770994c68ae4add13925415ab7324e2b41ccd3daf8a1b9077bce334",
+      "sha256": "fe97dc67819b4c23515339b99392b89c21bc46876a7a53b9168001f9be397baa"
+    },
+    {
       "path": "portal.html",
       "source_commit": "b7ce6a0e2fc04997e3b9cce1d6968fbd0111cf4a",
       "source_sha256": "ae588d52429aa9c38e265598781d135eca9e66ce542a761b31e6dac0f7a8f913",
@@ -273,7 +279,7 @@
       "path": "shared-site-config.js",
       "source_commit": "78ee8c0c82ef4a73a2c44247da520ff2662a3732",
       "source_sha256": "d520017d697596e2710f76d86c9abee7f40fe3ddf680349547fb1d72f00a1d0a",
-      "sha256": "005fddbee12db5e933137f54ff1ec1ee9740ffb438d97be4c2f46bee5d316467"
+      "sha256": "35fc4d42f9b00d10c4d6265790f8968a22d4e05de6cc0a73ca41ccb9d292415b"
     }
   ]
 }

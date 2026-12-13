@@ -163,8 +163,8 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
 (function(root) {
   'use strict';
   var modes = {
-    site_2: {portal:'shadow', receipt_lookup:'shadow', cases:'shadow', reward:'off', company_dashboard:'off'},
-    site_3: {portal:'off', receipt_lookup:'off', cases:'off', reward:'off', company_dashboard:'off'}
+    site_2: {portal:'shadow', receipt_lookup:'shadow', cases:'shadow', reward:'off', company_dashboard:'off', contract_list:'off'},
+    site_3: {portal:'off', receipt_lookup:'off', cases:'off', reward:'off', company_dashboard:'off', contract_list:'off'}
   };
   var groups = {crown:'site_2', kusou:'site_3'};
   var service = 'https://portal-shadow-mhfanijn6a-an.a.run.app';
@@ -181,7 +181,9 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
   }
   function mode(op, group) {
     var target = slot(group);
-    return target && Object.hasOwn(modes[target], op) ? modes[target][op] : 'off';
+    var flag = target && Object.hasOwn(modes[target], op) ? modes[target][op] : 'off';
+    if (op === 'contract_list' && (root.ECOPITA_SITE?.group === 'main' || flag !== 'shadow')) return 'off';
+    return flag;
   }
   function liveToken(token) {
     try {
@@ -190,6 +192,12 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
     } catch (_) { return false; }
   }
   function valid(op, p, v, group) {
+    if (op === 'contract_list') {
+      if (v?.ok === true) return v.case_id_valid === true && Array.isArray(v.contracts) &&
+        Array.isArray(v.versions) && typeof v.has_completion === 'boolean';
+      return v?.ok === false && (v.case_id_valid === false ||
+        v.case_id_valid === true && v.error === '該当する契約・見積書が見つかりません');
+    }
     if (!v || v.ok !== true) return false;
     if (op === 'cases') return Array.isArray(v.rows) && typeof v.is_admin === 'boolean';
     if (op === 'portal') return Array.isArray(v.rows) && Array.isArray(v.viewableMembers) && typeof v.is_admin === 'boolean';
@@ -220,6 +228,38 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
     }
     if (flag === 'shadow') {
       var baseline = existing();
+      if (op === 'contract_list') {
+        var contractFields = ['contracts','versions','has_completion','case_id_valid','ok','error'];
+        function contractSnapshot(value) {
+          return valid(op,payload,value,group)
+            ? contractFields.map(function(key){return JSON.stringify(canonical(value[key]));}) : null;
+        }
+        var contractLegacy = Promise.resolve(baseline).then(contractSnapshot).catch(function(){return null;});
+        Promise.resolve().then(async function() {
+          if (!active()) return;
+          var response = await read();
+          if (![200,503].includes(response.status)) return;
+          var cloud = await response.json();
+          if (!active() || cloud?.contract !== 'f5-fake-v1') return;
+          var outcome;
+          if (response.status === 503 && cloud.state === 'blocked' && cloud.reason === 'source_unavailable') {
+            outcome = 'cloud_503';
+          } else if (response.status === 200 && cloud.state === 'ready' && cloud.mode === 'shadow') {
+            var cloudSnapshot = contractSnapshot(cloud.value);
+            var legacySnapshot = await contractLegacy;
+            if (!legacySnapshot || !cloudSnapshot) return;
+            outcome = legacySnapshot.every(function(value,index){return value===cloudSnapshot[index];}) ? 'match' : 'differ';
+          }
+          if (!outcome || !active()) return;
+          await root.fetch(service+'/interface/f5/company/read/contract_list/compare', {
+            method:'POST',headers:{'Content-Type':'application/json','X-Read-Contract':'f5-fake-v1',
+              'X-Request-ID':root.crypto.randomUUID(),Authorization:'Bearer '+token},
+            mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',
+            signal:AbortSignal.timeout(5000),body:JSON.stringify({operation:'contract_list',payload:{outcome:outcome}})
+          });
+        }).catch(function(){});
+        return baseline;
+      }
       if (op === 'reward' && root.ECOPITA_SITE.group !== 'main' &&
           ['bootstrap','changeDate','viewReferree'].includes(payload.action)) {
         var rewardAction = payload.action;
