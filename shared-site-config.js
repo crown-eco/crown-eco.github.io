@@ -209,7 +209,7 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
     }
     return false;
   }
-  function load(op, group, token, payload, current, existing) {
+  function load(op, group, token, payload, current, existing, receiptGasBaseline) {
     if (op === 'receipt_lookup' && /^(?:CP|EC|HC)-00000000$/.test(payload.case_id)) return existing();
     var flag = mode(op, group);
     if (flag !== 'primary' && flag !== 'shadow') return existing();
@@ -228,6 +228,50 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
     }
     if (flag === 'shadow') {
       var baseline = existing();
+      if (op === 'receipt_lookup' && root.ECOPITA_SITE.group !== 'main' && ['site_2','site_3'].includes(target) &&
+          typeof receiptGasBaseline === 'function') {
+        var receiptFields = ['ok','case_id_valid','can_issue','doc_requirement_met','paper_slip','warning',
+          'name','recipient_name','email','cc_emails','tel','address','equipment','staff_id','customer_type',
+          'company_name','contact_name','contract_ids','contract_doc_nos','estimate_doc_nos','invoice_doc_nos',
+          'service_date','service_date_jp','default_receipt_site','default_receipt_work','default_receipt_proviso_base',
+          'paid_rows','aggregate_available','existing_receipt_count','paid_total_inc','default_payment_method'];
+        function receiptSnapshot(value) {
+          if (value?.ok !== true || value.case_id !== payload.case_id) return null;
+          var dto = root.S2FormRead.companyReceipt(value,payload.case_id);
+          return receiptFields.map(function(key){return JSON.stringify(canonical(dto[key]));});
+        }
+        var receiptLegacy = Promise.resolve(baseline).then(function(value) {
+          if (!receiptGasBaseline()) return null;
+          if (value?.ok === false && value.retryable !== true &&
+              (['group_site_forbidden','permission_denied'].includes(value.reason) ||
+                ['TARGET_ACCESS_REVOKED','権限がありません'].includes(value.error))) return 'denied';
+          return receiptSnapshot(value);
+        }).catch(function(){return null;});
+        Promise.resolve().then(async function() {
+          if (!active()) return;
+          var response = await read();
+          if (response.status !== 200) return;
+          var cloud = await response.json();
+          if (cloud?.contract !== 'f5-fake-v1' || cloud.state !== 'ready' || cloud.mode !== 'shadow' ||
+              typeof cloud.comparison_id !== 'string' ||
+              !/^[A-Za-z0-9_-]{32,1024}\.[a-f0-9]{64}$/.test(cloud.comparison_id)) return;
+          var right = receiptSnapshot(cloud.value);
+          var left = await receiptLegacy;
+          if (!right || !left || !active()) return;
+          var differences = left === 'denied' ? ['ok'] : receiptFields.filter(function(key,index) {
+            return left[index] !== right[index];
+          });
+          await root.fetch(service+'/interface/f5/company/read/receipt_lookup/compare', {
+            method:'POST',headers:{'Content-Type':'application/json','X-Read-Contract':'f5-fake-v1',
+              'X-Request-ID':root.crypto.randomUUID(),Authorization:'Bearer '+token},
+            mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',
+            signal:AbortSignal.timeout(5000),body:JSON.stringify({
+              operation:op,payload:{differences:differences,comparison_id:cloud.comparison_id}
+            })
+          });
+        }).catch(function(){});
+        return baseline;
+      }
       if (op === 'contract_list') {
         var contractFields = ['contracts','versions','has_completion','case_id_valid','ok','error'];
         function contractSnapshot(value) {

@@ -616,7 +616,7 @@ async function searchReceipt() {
             onStatus: function(status) { btn.textContent = status; }
           }, timing
         );
-      });
+      },function(){return !result && timing.path!=='cloud';});
     if (window.ECOPITA_COMPANY_READ.mode('receipt_lookup','')==='primary' &&
         (companyReceiptVersion!==lookupVersion || searchCaseId!==caseId || window.ECOPITA_SESSION?.token!==token)) return;
     if (data.case_id_valid === false) {
