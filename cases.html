@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <script src="./shared-site-config.js"></script>
+<script src="./main-screen-f5.js"></script>
 <script src="./shared-auth.js" data-ecopita-auth-errors-only></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -213,7 +214,9 @@ async function fetchData(retryCount, revokedRetried){
   var company = window.ECOPITA_PORTAL_COMPANY;
   var restoring = company && company.prepare();
   var request=await displayRequest_('cases');if(!request)return;
-  if(restoring)request.cached=null;
+  var useMainF5 = !request.companyGroup && window.ECOPITA_SITE.group === 'main' && window.ECOPITA_MAIN_SCREEN_F5;
+  var f5Config = useMainF5 && window.ECOPITA_MAIN_SCREEN_READS?.cases;
+  if(restoring || f5Config?.mode === 'primary')request.cached=null;
   var screenTiming_=window.ECOPITA_SCREEN_LATENCY?window.ECOPITA_SCREEN_LATENCY.begin():null;
   document.getElementById('mainScreen').style.display=request.cached?'block':'none';
   document.getElementById('loadingScreen').style.display=request.cached?'none':'flex';
@@ -226,8 +229,27 @@ async function fetchData(retryCount, revokedRetried){
   if(request.viewAs)params+='&view_as='+encodeURIComponent(request.viewAs);
   if(request.previewAs)params+='&preview_as='+encodeURIComponent(request.previewAs);
   try{
-    var response=await gasReadFetch(GAS_URL+params,F,{onStatus:gasReadStatusTarget(document.querySelector('#loadingScreen span'))});
-    var json=await response.json();if(!displayCurrent_(request))return;
+    var response;
+    async function legacyCases() {
+      response=await gasReadFetch(GAS_URL+params,F,{onStatus:gasReadStatusTarget(document.querySelector('#loadingScreen span'))});
+      return response.json();
+    }
+    var json=useMainF5 ? await useMainF5.load({operation:'cases',config:f5Config,token:request.token,
+      payload:{view_as:request.viewAs,preview_as:request.previewAs},
+      isCurrent:function(){return displayCurrent_(request);},
+      currentToken:function(){return displaySession_()?.token;},
+      acceptValue:function(result){return result?.ok===true && Array.isArray(result.rows);},
+      comparisonFields:['is_admin','selectedStaffId','viewableMembers','rows','case_total_count','case_returned_count','next_cursor','preview_as','preview_viewers'],
+      legacy:legacyCases,blocked:function(reason){return {cloudBlocked:reason};}
+    }) : await legacyCases();
+    if(!displayCurrent_(request))return;
+    if(json?.cloudBlocked){
+      clearDisplayCache_();discardCompanyDisplay_();request.cached=null;ALL_ROWS=[];
+      document.getElementById('mainScreen').style.display='none';
+      document.getElementById('loadingScreen').style.display='none';
+      if(json.cloudBlocked==='session_invalid'){displayLogin_(true);return;}
+      displayStatus_('案件一覧を表示する権限を確認できませんでした。');return;
+    }
     var shadowTicket=json&&json._shadow_ticket;if(json)delete json._shadow_ticket;
     if(!json||!json.ok){
       if(request.companyGroup){discardCompanyDisplay_();clearDisplayCache_();request.cached=null;document.getElementById('companyStatus').textContent='';}
@@ -259,7 +281,7 @@ async function fetchData(retryCount, revokedRetried){
     if(company && !company.accept(json,request))return;
     render(json);document.getElementById('loadingScreen').style.display='none';document.getElementById('mainScreen').style.display='block';
     displaySave_(request,json);displayStatus_(displayStamp_(Date.now())+'・更新済み');
-    try{if(window.ECOPITA_SCREEN_LATENCY){window.ECOPITA_SCREEN_LATENCY.bindResponse(json,response);window.ECOPITA_SCREEN_LATENCY.finish(screenTiming_,json,{
+    try{if(response&&window.ECOPITA_SCREEN_LATENCY){window.ECOPITA_SCREEN_LATENCY.bindResponse(json,response);window.ECOPITA_SCREEN_LATENCY.finish(screenTiming_,json,{
       url:GAS_URL,portal:true,token:request.token,
       expectedScenes:window.ECOPITA_SCREEN_LATENCY.companySampleSite?.() ? ['business_portal_cases_cache_hit','business_portal_cases_cache_miss'] : null
     });}}catch(e){}

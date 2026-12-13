@@ -4,7 +4,7 @@
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-session-read.js"></script>
 <script src="form-direct-read.js?v=20261211-cloud-latency-v1"></script>
-<script src="./shared-site-config.js?v=20261212-s51-doc-v1"></script>
+<script src="./shared-site-config.js?v=20261213-s5c-doc-v1"></script>
 <script src="./form-read-wiring.js?v=20261211-cloud-latency-v1"></script>
 <script src="./shared-doc-auth-warm.js"></script>
 <meta charset="UTF-8">
@@ -1133,15 +1133,17 @@ function hideQuotePreview() {
 
 async function submitSavedDocument_(operation, saved, payload, legacy, target) {
   var config = window.ECOPITA_DOCUMENT_COMMAND;
-  if (config?.enabled !== true || window.ECOPITA_SITE?.group !== 'main') return false;
+  var group = window.ECOPITA_SITE?.group;
+  if (config?.enabled !== true || config.groupId !== group ||
+      (group !== 'main' && config[operation] !== true)) return false;
   var session = window.ECOPITA_SESSION;
   if (!session || session.isAdmin === true || String(session.role || '').toLowerCase() === 'admin' ||
       saved.dummy_case || saved.command || !session.token) return false;
   var documents;
-  try { documents = await import('./document-command.mjs'); }
+  try { documents = await import('./document-command.mjs?v=20261213-s5c-doc-v1'); }
   catch (error) { return false; }
   var result = await documents.submitSavedDocument({operation,saved,payload,legacy,session,
-    baseUrl:window.ECOPITA_ORDER_COMMAND?.baseUrl,fetcher:window.fetch.bind(window),
+    baseUrl:window.ECOPITA_ORDER_COMMAND?.baseUrl,site:config.siteSlot,group,fetcher:window.fetch.bind(window),
     makeId:function() { return crypto.randomUUID(); }});
   if (result.state === 'legacy') return true;
   target.textContent = result.state === 'completed' ? '書類の送信が完了しました。' :

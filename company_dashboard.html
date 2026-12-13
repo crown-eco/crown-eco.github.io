@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <script src="./shared-site-config.js?v=20261211-cloud-latency-v1"></script>
+<script src="./company-dashboard-f5.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>会社収益ダッシュボード</title>
@@ -1395,7 +1396,17 @@ async function loadDashboard_(interactionStartedAt) {
   if (previousClientTiming) payload.previous_client_timing = previousClientTiming;
   var fetchStartedAt = dashboardPerformanceNow_();
   try {
-    var res = await window.ECOPITA_COMPANY_DIRECT.load(payload,callApi_,function(){return requestVersion===STATE.dashboardRequestVersion;},timing);
+    var dashboardCurrent = function(){return requestVersion===STATE.dashboardRequestVersion;};
+    var usedExistingDashboard = false;
+    function loadExistingDashboard() {
+      usedExistingDashboard = true;
+      return window.ECOPITA_COMPANY_DIRECT.load(payload,callApi_,dashboardCurrent,timing);
+    }
+    var f5Dashboard = window.ECOPITA_COMPANY_DASHBOARD;
+    var res = await (f5Dashboard
+      ? f5Dashboard.load(payload,loadExistingDashboard,dashboardCurrent)
+      : loadExistingDashboard());
+    if (!usedExistingDashboard && res?.ok) timing.path = 'cloud';
     var responseReceivedAt = dashboardPerformanceNow_();
     if (requestVersion !== STATE.dashboardRequestVersion) return;
     if (!res || !res.ok) {

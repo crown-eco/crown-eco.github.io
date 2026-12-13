@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <script src="./shared-site-config.js"></script>
+<script src="./main-screen-f5.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>報酬確認ポータル</title>
@@ -206,7 +207,44 @@ function showScreen_(id) {
 // ================================================================
 // API通信
 // ================================================================
+var rewardComparisonFields_ = ['portalHidden','displayName','staffId','startDate','weeks','careerReward','referrees',
+  'referralReward','isAdmin','viewableMembers','viewStaffId','viewName','refName','refStaffId',
+  'preview_as','preview_viewers','read_source','snapshot_as_of'];
+
 async function callApi(payload){
+  var actions=['bootstrap','changeDate','viewReferree'];
+  if (!actions.includes(payload.action) || window.ECOPITA_SITE.group!=='main' || !window.ECOPITA_MAIN_SCREEN_F5)
+    return callLegacyRewardApi_(payload);
+  var s=latest, uid=payload.sessionToken;
+  var input={action:payload.action,startDate:payload.startDate||null,previewAs:payload.previewAs||''};
+  if (payload.action==='changeDate') input.targetStaffId=payload.targetStaffId||'';
+  if (payload.action==='viewReferree') input.referreeStaffId=payload.referreeStaffId;
+  function accept(value) {
+    if (value?.ok!==true || !Array.isArray(value.weeks)) return false;
+    if (payload.action==='viewReferree')
+      return typeof value.refName==='string' && value.refStaffId===input.referreeStaffId;
+    if (typeof value.startDate!=='string' || !Array.isArray(value.referrees)) return false;
+    return payload.action==='bootstrap'
+      ? typeof value.displayName==='string' && /^\d{4}$/.test(value.staffId) && Array.isArray(value.viewableMembers)
+      : typeof value.viewName==='string' && /^\d{4}$/.test(value.viewStaffId) &&
+        (!input.targetStaffId || input.targetStaffId===value.viewStaffId);
+  }
+  return window.ECOPITA_MAIN_SCREEN_F5.load({operation:'reward',config:window.ECOPITA_MAIN_SCREEN_READS?.reward,token:uid,
+    payload:input,isCurrent:function(){return s===latest;},currentToken:function(){return token;},
+    comparisonFields:rewardComparisonFields_,acceptValue:accept,
+    legacy:function(){return callLegacyRewardApi_(payload);},
+    blocked:function(reason){
+      if (s===latest && token===uid) {
+        currentData=null;
+        ['summaryArea','weeksArea','tabBar'].forEach(function(id){document.getElementById(id).replaceChildren();});
+      }
+      return {ok:false,error:reason==='session_invalid'
+        ? 'セッションの有効期限が切れました。再ログインしてください。' : '権限がありません'};
+    }
+  });
+}
+
+async function callLegacyRewardApi_(payload){
   if (window.ECOPITA_SITE.group !== 'main') {
     if (['bootstrap','changeDate','viewReferree'].indexOf(payload.action) < 0) return {ok:false,error:'この操作は使いません'};
     var query = new URLSearchParams({mode:'group_reward',token:payload.sessionToken||'',siteGroup:window.ECOPITA_SITE.group,action:payload.action});

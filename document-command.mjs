@@ -1,8 +1,14 @@
 const pending = new Set(['accepted', 'validated', 'domain_committed', 'effects_pending', 'hold', 'unknown']);
 
-export async function issueDocument({enabled, site, ownCase, envelope, submit, readStatus,
+function documentSite(site, group) {
+  return site === 'main' ? group === 'main' :
+    ['site_2','site_3'].includes(site) && typeof group === 'string' &&
+    group !== 'main' && /^[a-z][a-z0-9_-]{0,31}$/.test(group);
+}
+
+export async function issueDocument({enabled, site, group = site, ownCase, envelope, submit, readStatus,
   legacy, wait, clock = Date.now}) {
-  if (!enabled || site !== 'main' || ownCase !== true) return legacy(envelope);
+  if (!enabled || !documentSite(site,group) || ownCase !== true) return legacy(envelope);
   const {operationId} = envelope;
   const deadline = clock() + 60_000;
   let result;
@@ -21,7 +27,7 @@ export async function issueDocument({enabled, site, ownCase, envelope, submit, r
   return {state:'pending', operationId};
 }
 
-export async function submitSavedDocument({operation,saved,payload,legacy,session,baseUrl,fetcher,makeId,
+export async function submitSavedDocument({operation,saved,payload,legacy,session,baseUrl,site='main',group=site,fetcher,makeId,
   wait = ms => new Promise(resolve => setTimeout(resolve,ms)), clock = Date.now}) {
   const old = async () => { await legacy(); return {state:'legacy'}; };
   const reference = operation==='quote' && Number.isSafeInteger(saved.version) && saved.version>0 ?
@@ -43,7 +49,7 @@ export async function submitSavedDocument({operation,saved,payload,legacy,sessio
     if (value?.contract!=='f5-command-fake-v1'||value.operationId!==envelope.operationId) return null;
     return value;
   };
-  return issueDocument({enabled:true, site:'main', ownCase:true, envelope, wait, clock, legacy:old,
+  return issueDocument({enabled:true, site, group, ownCase:true, envelope, wait, clock, legacy:old,
     async submit(body) {
       const response=await fetcher(endpoint+'document',{method:'POST',headers:{...headers,'content-type':'application/json'},
         body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15_000)});
