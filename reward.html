@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<script src="./shared-site-config.js"></script>
+<script src="./shared-site-config.js?v=20261213-company-f5-v1"></script>
 <script src="./main-screen-f5.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -212,6 +212,15 @@ var rewardComparisonFields_ = ['portalHidden','displayName','staffId','startDate
   'preview_as','preview_viewers','read_source','snapshot_as_of'];
 
 async function callApi(payload){
+  var group=window.ECOPITA_SITE.group;
+  if (group==='main' || !['bootstrap','changeDate','viewReferree'].includes(payload.action)) return existingRewardApi_(payload);
+  var stamp=latest;
+  var query={action:payload.action};
+  ['startDate','targetStaffId','referreeStaffId'].forEach(function(key){if(payload[key])query[key]=payload[key];});
+  return window.ECOPITA_COMPANY_READ.load('reward',group,payload.sessionToken,query,
+    function(){return stamp===latest && token===payload.sessionToken;},function(){return existingRewardApi_(payload);});
+}
+async function existingRewardApi_(payload){
   var actions=['bootstrap','changeDate','viewReferree'];
   if (!actions.includes(payload.action) || window.ECOPITA_SITE.group!=='main' || !window.ECOPITA_MAIN_SCREEN_F5)
     return callLegacyRewardApi_(payload);

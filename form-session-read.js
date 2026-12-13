@@ -118,7 +118,13 @@
       invalidate() { Object.values(clients).forEach(client => client.invalidate()); }
     });
   }
-  const instance = Object.freeze({ create, validCase });
+  function companyReceipt(value, caseId) {
+    if (!validCase(caseId)) throw Error('dto_invalid');
+    const dto = project(value, 'receipt_lookup', caseId);
+    if (/(?:^|[^\p{L}\p{N}])(?:AC|AR|ES|AP|AT|GP|AG)\s*[-_]?\s*\d{4,}/iu.test(JSON.stringify(dto))) throw Error('dto_invalid');
+    return dto;
+  }
+  const instance = Object.freeze({ create, validCase, companyReceipt });
   if (typeof module === 'object' && module.exports) module.exports = instance;
   else root.S2FormRead = instance;
 })(typeof globalThis === 'object' ? globalThis : window);

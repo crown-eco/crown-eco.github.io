@@ -509,8 +509,13 @@
     if (window.ECOPITA_SITE.group !== 'main' && session && session.token) {
       var rewardUrl = 'https://script.google.com/macros/s/AKfycbyWAsYrvJs4ihH046NL-tIzUBsPM7rOdm0MSdKjptR9KliR6Et0SvS_2z_egd4I7476FQ/exec';
       var rewardQuery = new URLSearchParams({mode:'group_reward',action:'access',siteGroup:window.ECOPITA_SITE.group,token:session.token});
-      fetch(rewardUrl + '?' + rewardQuery.toString(), {redirect:'follow'})
-        .then(function(r){return r.json();})
+      var companyRead=window.ECOPITA_COMPANY_READ;
+      function readReward(op,group,token,payload,current,existing){return companyRead ? companyRead.load(op,group,token,payload,current,existing) : existing();}
+      Promise.resolve(readReward('reward',window.ECOPITA_SITE.group,session.token,{action:'access'},
+        function(){return getSession_()?.token===session.token;},async function(){
+          var response=await fetch(rewardUrl + '?' + rewardQuery.toString(), {redirect:'follow'});
+          return response.json();
+        }))
         .then(function(r){
           if (!r || !r.ok || r.canViewGroupReward !== true) return;
           var currentSession=getSession_();

@@ -2,9 +2,9 @@
 <html lang="ja">
 <head>
 <script src="./shared-cloud-call.js"></script>
-<script src="./form-session-read.js"></script>
+<script src="./form-session-read.js?v=20261213-company-f5-v1"></script>
 <script src="form-direct-read.js?v=20261211-cloud-latency-v1"></script>
-<script src="./shared-site-config.js?v=20261213-s5c-doc-v1"></script>
+<script src="./shared-site-config.js?v=20261213-company-f5-v1"></script>
 <script src="./form-read-wiring.js?v=20261211-cloud-latency-v1"></script>
 <script src="./shared-doc-auth-warm.js"></script>
 <meta charset="UTF-8">
@@ -225,6 +225,7 @@ var receiptLookup = null;
 var paidRows = [];
 var selectedRowIds = {};
 var searchCaseId = '';
+var companyReceiptVersion = 0;
 var reissueMode = false; // 宛名修正などで「発行済みの着金分」を選んで再発行するモード
 var receiptWriteGateActive = false;
 var receiptWriteGateController = null;
@@ -577,6 +578,7 @@ function updateSelectionSummary() {
 }
 
 async function searchReceipt() {
+  var lookupVersion = ++companyReceiptVersion;
   var screenTiming_ = window.ECOPITA_SCREEN_LATENCY ? window.ECOPITA_SCREEN_LATENCY.begin() : null;
   var timing = { operation: screenTiming_ }, token = window.ECOPITA_SESSION?.token;
   try {
@@ -600,17 +602,23 @@ async function searchReceipt() {
   btn.textContent = '検索中...';
 
   try {
-    var cloudRead = window.ECOPITA_FORM_SESSION_READ;
-    var result = cloudRead && await cloudRead.read('receipt_lookup', caseId, timing);
-    if (result) { result.assertCurrent(); timing.path = 'cloud'; }
-    var data = result ? result.dto : await formDirectGasRead(gasCall,
-      { form_type: 'receipt_lookup', case_id: caseId, p1_sf: 'p1_sf_v1' },
-      {
-        mode: 'lookup',
-        url: GAS_URL,
-        onStatus: function(status) { btn.textContent = status; }
-      }, timing
-    );
+    var result;
+    var data = await window.ECOPITA_COMPANY_READ.load('receipt_lookup', '',token,{case_id:caseId},
+      function(){return companyReceiptVersion===lookupVersion && searchCaseId===caseId && window.ECOPITA_SESSION?.token===token;},async function(){
+        var cloudRead = window.ECOPITA_FORM_SESSION_READ;
+        result = cloudRead && await cloudRead.read('receipt_lookup', caseId, timing);
+        if (result) { result.assertCurrent(); timing.path = 'cloud'; }
+        return result ? result.dto : await formDirectGasRead(gasCall,
+          { form_type: 'receipt_lookup', case_id: caseId, p1_sf: 'p1_sf_v1' },
+          {
+            mode: 'lookup',
+            url: GAS_URL,
+            onStatus: function(status) { btn.textContent = status; }
+          }, timing
+        );
+      });
+    if (window.ECOPITA_COMPANY_READ.mode('receipt_lookup','')==='primary' &&
+        (companyReceiptVersion!==lookupVersion || searchCaseId!==caseId || window.ECOPITA_SESSION?.token!==token)) return;
     if (data.case_id_valid === false) {
       showError('search_error', CASE_ID_INVALID_MESSAGE);
       return;

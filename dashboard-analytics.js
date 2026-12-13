@@ -301,8 +301,12 @@
   async function getCases() {
     if (window.DashboardDemo) return window.DashboardDemo.cases();
     var endpoint = 'https://script.google.com/macros/s/AKfycbyWAsYrvJs4ihH046NL-tIzUBsPM7rOdm0MSdKjptR9KliR6Et0SvS_2z_egd4I7476FQ/exec';
-    var response = await gasReadFetch(endpoint + '?mode=cases&token=' + encodeURIComponent(SESSION ? SESSION.token : ''), { redirect: 'follow' });
-    var data = assertResponse(await response.json());
+    var stamp=A.caseVersion, token=SESSION?.token, group=STATE.groupSelection;
+    var data=assertResponse(await window.ECOPITA_COMPANY_READ.load('cases',group==='all'?'':group,token,{view_as:'',preview_as:''},
+      function(){return stamp===A.caseVersion && group===STATE.groupSelection && token===SESSION?.token;},async function(){
+        var response=await gasReadFetch(endpoint+'?mode=cases&token='+encodeURIComponent(token||''),{redirect:'follow'});
+        return response.json();
+      }));
     if (data.is_admin !== true) throw new Error('管理者の案件一覧を確認できませんでした。');
     if (!Array.isArray(data.rows)) throw new Error('案件一覧を取得できませんでした。');
     return data.rows;

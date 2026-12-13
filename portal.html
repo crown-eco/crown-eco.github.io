@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<script src="./shared-site-config.js?v=20261211-cloud-latency-v1"></script><script src="./main-screen-f5.js"></script>
+<script src="./shared-site-config.js?v=20261213-company-f5-v1"></script><script src="./main-screen-f5.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>業務成績ポータル</title>
@@ -582,7 +582,7 @@ async function fetchData(retryCount, revokedRetried){
   var company = window.ECOPITA_PORTAL_COMPANY;
   var restoring = company && company.prepare();
   var request=await displayRequest_('json');if(!request)return;
-  if(restoring)request.cached=null;
+  if(restoring || window.ECOPITA_COMPANY_READ.mode('portal',request.companyGroup)==='primary')request.cached=null;
   var f5Config=window.ECOPITA_MAIN_SCREEN_READS?.portal;
   var f5Eligible=window.ECOPITA_SITE.group==='main'&&!request.companyGroup&&request.from&&request.to&&window.ECOPITA_MAIN_SCREEN_F5;
   if(f5Eligible&&f5Config?.mode==='primary')request.cached=null;
@@ -622,7 +622,7 @@ async function fetchData(retryCount, revokedRetried){
       displayStatus_('表示する対象のアクセス権限を確認できませんでした。');
       return null;
     }
-    var json=f5Eligible?await window.ECOPITA_MAIN_SCREEN_F5.load({
+    var json=await window.ECOPITA_COMPANY_READ.load('portal',request.companyGroup,request.token,{from:request.from,to:request.to,view_as:request.viewAs,preview_as:request.previewAs},function(){return displayCurrent_(request);},function(){return f5Eligible?window.ECOPITA_MAIN_SCREEN_F5.load({
       operation:'portal',config:f5Config,token:request.token,
       payload:{from:request.from,to:request.to,view_as:request.viewAs,preview_as:request.previewAs},
       isCurrent:function(){return displayCurrent_(request);},currentToken:function(){return displaySession_()?.token;},
@@ -632,9 +632,15 @@ async function fetchData(retryCount, revokedRetried){
       comparisonFields:['staff_name','is_admin','viewableMembers','selectedStaffId','summary','global_summary','rows',
         'payment_summary','preview_as','preview_viewers','groups'],
       legacy:legacy,blocked:blocked
-    }):await legacy();
+    }):legacy();});
     if(f5Blocked||!displayCurrent_(request))return;
     if(!usedLegacy)timing.path='cloud';
+    if(json?.companyReadBlocked){
+      clearDisplayCache_();discardCompanyDisplay_();request.cached=null;
+      document.getElementById('mainScreen').style.display='none';
+      document.getElementById('loadingScreen').style.display='none';
+      displayStatus_('表示する権限を確認できませんでした。');return;
+    }
     var shadowTicket=json&&json._shadow_ticket;if(json)delete json._shadow_ticket;
     if(!json||!json.ok){
       if(request.companyGroup){discardCompanyDisplay_();clearDisplayCache_();request.cached=null;document.getElementById('companyStatus').textContent='';}
@@ -665,7 +671,7 @@ async function fetchData(retryCount, revokedRetried){
     if(company && !company.accept(json,request))return;
     STATE.data=json;document.getElementById('portalAccessMessage').style.display='none';
     render(json,request);document.getElementById('loadingScreen').style.display='none';document.getElementById('mainScreen').style.display='block';
-    if(usedLegacy)displaySave_(request,json);displayStatus_(displayStamp_(Date.now())+'・更新済み');
+    if(usedLegacy)if(window.ECOPITA_COMPANY_READ.mode('portal',request.companyGroup)!=='primary')displaySave_(request,json);displayStatus_(displayStamp_(Date.now())+'・更新済み');
     try{
       var latency=window.ECOPITA_SCREEN_LATENCY;
       if(timing.path!=='cloud'&&latency&&response){latency.bindResponse(json,response);latency.finish(screenTiming_,json,{url:GAS_URL,portal:true,token:request.token});}
