@@ -81,8 +81,8 @@
     },
     {
       "path": "form-read-wiring.js",
-      "size": 4968,
-      "sha256": "dd939e5afa47afbdf7b823f52fec3a631a27d89134566b0a58387aec24fc36bb"
+      "size": 4998,
+      "sha256": "1b2483568ae10875ac8c64a13e47ad27f84047faef82c9fdcc7343e8e0bade1c"
     },
     {
       "path": "form-session-read.js",
@@ -156,8 +156,8 @@
     },
     {
       "path": "shared-cloud-call.js",
-      "size": 11435,
-      "sha256": "34d08dd9d82659d75ca4329949b83961c167aa8c707ef7024287339267257e3b"
+      "size": 11465,
+      "sha256": "8ac3ab300222ac107df5128c4028b660856a0d7d90f97f564e9c2b0701bebcc2"
     },
     {
       "path": "shared-consent-photo.js",
@@ -224,10 +224,22 @@
       "sha256": "34e86ad9e1130575b9b7dbdb062ef464aec9ca9e975c3420de7665a920980a17"
     },
     {
+      "path": "form-read-wiring.js",
+      "source_commit": "d13b422ab976b0d7aebd87c6e792a790c750cb8b",
+      "source_sha256": "1b2483568ae10875ac8c64a13e47ad27f84047faef82c9fdcc7343e8e0bade1c",
+      "sha256": "1b2483568ae10875ac8c64a13e47ad27f84047faef82c9fdcc7343e8e0bade1c"
+    },
+    {
       "path": "reward.html",
       "source_commit": "c06150d26b959d93077d04e4cbe99ff5e0b4efeb",
       "source_sha256": "5e01bc9b7298a2e0f11144578d9e1f1238daeb961df2163c43a00514322539e8",
       "sha256": "8c7c9fd887ae98656dc9b0d5a286940b9e44d4054274d9d79a496d32663f92cc"
+    },
+    {
+      "path": "shared-cloud-call.js",
+      "source_commit": "d13b422ab976b0d7aebd87c6e792a790c750cb8b",
+      "source_sha256": "8ac3ab300222ac107df5128c4028b660856a0d7d90f97f564e9c2b0701bebcc2",
+      "sha256": "8ac3ab300222ac107df5128c4028b660856a0d7d90f97f564e9c2b0701bebcc2"
     },
     {
       "path": "shared-screen-latency.js",

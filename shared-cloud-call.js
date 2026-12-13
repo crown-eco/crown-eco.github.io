@@ -28,7 +28,7 @@
     };
   }
   function create(config, io) {
-    if (!config || !['main', 'site_2', 'site_3'].includes(config.siteSlot) || !io ||
+    if (!config || typeof config.siteSlot !== 'string' || !/^(?:main|site_[2-8])$/.test(config.siteSlot) || !io ||
         !['fetch', 'context', 'control', 'fallbackPermit', 'gas', 'clearCache', 'relogin'].every(k => typeof io[k] === 'function')) throw fault('configuration');
     const base = new URL(config.baseUrl);
     if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash || base.pathname !== '/') throw fault('configuration');

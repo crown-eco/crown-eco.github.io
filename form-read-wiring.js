@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
   const site = root.ECOPITA_FORM_READ_SITE, f5 = root.SharedCloudCall;
-  if (!site || !f5 || !['main','site_2','site_3'].includes(site.siteSlot)) return;
+  if (!site || !f5 || typeof site.siteSlot !== 'string' || !/^(?:main|site_[2-8])$/.test(site.siteSlot)) return;
   try { if (new URL(site.baseUrl).protocol !== 'https:') return; } catch (_) { return; }
   const page = root.location.pathname.split('/').pop();
   const operationForPage = { 'quote.html':'quote_lookup', 'reserve.html':'reserve_lookup', 'receipt.html':'receipt_lookup' };
