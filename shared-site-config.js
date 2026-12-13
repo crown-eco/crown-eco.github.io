@@ -182,7 +182,7 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
   function mode(op, group) {
     var target = slot(group);
     var flag = target && Object.hasOwn(modes[target], op) ? modes[target][op] : 'off';
-    if (op === 'contract_list' && (root.ECOPITA_SITE?.group === 'main' || flag !== 'shadow')) return 'off';
+    if (op === 'contract_list' && root.ECOPITA_SITE?.group === 'main') return 'off';
     return flag;
   }
   function liveToken(token) {
@@ -208,6 +208,47 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
       return v.groupReward === true && v.groupId === group && Array.isArray(v.weeks) && typeof v.startDate === 'string';
     }
     return false;
+  }
+  function exactContractRecord(value, keys) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+      Object.keys(value).length === keys.length && keys.every(function(key){return Object.hasOwn(value,key);});
+  }
+  function companyContractPrimaryDto(value) {
+    if (!valid('contract_list',null,value)) return false;
+    if (!value.ok) return exactContractRecord(value,['ok','case_id_valid','error']) && typeof value.error === 'string';
+    function fields(row,strings,numbers,others) {
+      return exactContractRecord(row,strings.concat(numbers,others)) &&
+        strings.every(function(key){return typeof row[key] === 'string';}) &&
+        numbers.every(function(key){return Number.isFinite(row[key]);});
+    }
+    function items(rows) {
+      return Array.isArray(rows) && rows.every(function(row){return fields(row,['name'],['price','qty','subtotal'],[]);});
+    }
+    function validSummary(summary) {
+      return summary === null || (
+        fields(summary,['transferTotalFormatted','splitTotalFormatted','transferDeadline','transferName'],
+          ['transferTotal','settledTotal','splitTotal','totalInc','amountDiff'],['rows','hasBreakdown','hasTransfer','hasAmountMismatch']) &&
+        ['hasBreakdown','hasTransfer','hasAmountMismatch'].every(function(key){return typeof summary[key] === 'boolean';}) &&
+        Array.isArray(summary.rows) && summary.rows.every(function(row) {
+          return fields(row,['method','label','status','amountFormatted','deadlineText','transferNameText'],
+            ['amount_inc'],['deadlines','transferNames','isTransfer']) &&
+            typeof row.isTransfer === 'boolean' && [row.deadlines,row.transferNames].every(function(entries) {
+              return Array.isArray(entries) && entries.every(function(entry){return typeof entry === 'string';});
+            });
+        })
+      );
+    }
+    return exactContractRecord(value,['ok','case_id_valid','contracts','versions','has_completion']) &&
+      value.contracts.every(function(row) {
+        return fields(row,['contract_id','datetime','name','items_text','payment','transfer_deadline','transfer_name'],
+          ['amount','amount_ex'],['items','payment_splits','paymentSummary']) && items(row.items) &&
+          Array.isArray(row.payment_splits) && row.payment_splits.every(function(split) {
+            return fields(split,['method','deadline','transfer_name'],['amount_inc'],[]);
+          }) && validSummary(row.paymentSummary);
+      }) && value.versions.every(function(row) {
+        return fields(row,['doc_type','expiry','note','coupon','staff_id','created'],['ver'],['items']) &&
+          Number.isSafeInteger(row.ver) && ['見積書','診断見積書'].includes(row.doc_type) && items(row.items);
+      });
   }
   function load(op, group, token, payload, current, existing, receiptGasBaseline) {
     if (op === 'receipt_lookup' && /^(?:CP|EC|HC)-00000000$/.test(payload.case_id)) return existing();
@@ -420,6 +461,27 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
       if (!active()) return denied();
       var result = await existing();
       return active() ? result : denied();
+    }
+    if (op === 'contract_list') {
+      return (async function() {
+        var response;
+        try { response = await read(); } catch (_) { return fallback(); }
+        if (!active()) return denied();
+        if (response.status >= 500) return fallback();
+        if ([401,403,409].includes(response.status)) {
+          return {ok:false,companyReadBlocked:true,error:response.status===401?'セッションが無効です。再ログインしてください。':
+            response.status===409?'反映の状況が確認できませんでした。もう一度確認してください。':'契約一覧を表示する権限を確認できませんでした。'};
+        }
+        if (response.status === 400) return denied();
+        var body;
+        try { body = await response.json(); } catch (_) { return fallback(); }
+        if (!active()) return denied();
+        if (response.status === 404 && body?.contract === 'f5-fake-v1' &&
+            body.state === 'blocked' && body.reason === 'operation_off') return fallback();
+        if (response.status !== 200) return denied();
+        return exactContractRecord(body,['contract','state','mode','value']) && body.contract === 'f5-fake-v1' &&
+          body.state === 'ready' && body.mode === 'primary' && companyContractPrimaryDto(body.value) ? body.value : fallback();
+      })();
     }
     return (async function() {
       var response;
