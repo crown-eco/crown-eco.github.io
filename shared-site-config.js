@@ -158,4 +158,4 @@ window.ECOPITA_MAIN_SCREEN_READS = Object.freeze({
 })(window);
 window.ECOPITA_ORDER_COMMAND = JSON.parse("{\"enabled\":true,\"mode\":\"shadow\",\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"baseUrl\":\"https://portal-shadow-mhfanijn6a-an.a.run.app\"}");
 window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,\"reserve_lookup\":true},\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"baseUrl\":\"https://portal-shadow-mhfanijn6a-an.a.run.app\",\"timeoutMs\":5000}");
-window.ECOPITA_DOCUMENT_COMMAND = JSON.parse("{\"enabled\":true,\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"quote\":true,\"receipt\":false}");
+window.ECOPITA_DOCUMENT_COMMAND = JSON.parse("{\"enabled\":true,\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"quote\":true,\"receipt\":true}");

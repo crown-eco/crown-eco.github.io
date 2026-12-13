@@ -211,8 +211,8 @@
     },
     {
       "path": "shared-site-config.js",
-      "size": 9798,
-      "sha256": "4943973fbbe413481fd2d0f5494eaf5d54b41e97285cebc975f3e722e582b479"
+      "size": 9797,
+      "sha256": "425da87613117970d884c4f65671762f8a14c18ae46b7e45593dd66c4c780c02"
     },
     {
       "path": "write-async-status.js",
