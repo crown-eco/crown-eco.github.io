@@ -451,7 +451,7 @@ async function bootstrap(){
   try{
     var r=await callApi({action:'bootstrap',sessionToken:token,startDate:null,ua:ua,previewAs:previewAs||''});
     if(s!==latest)return;document.getElementById('loading').classList.remove('on');setBusy(false);
-    if(!r||!r.ok){handleErr((r&&r.error)||(r&&r.reason));return}
+    if(!r||!r.ok){handleRewardReadError_(r,true);return}
     currentData=r;isAdmin=r.isAdmin||false;
     document.getElementById('startDate').value=r.startDate;updateDateRange(r.startDate);
     var vm=r.viewableMembers||[];
@@ -481,7 +481,7 @@ async function reload(){
   try{
     var r=await callApi({action:'changeDate',sessionToken:token,startDate:document.getElementById('startDate').value,targetStaffId:target,ua:ua,previewAs:previewAs||''});
     if(s!==latest)return;document.getElementById('loading').classList.remove('on');setBusy(false);
-    if(!r||!r.ok){handleErr(r&&r.error);return}
+    if(!r||!r.ok){handleRewardReadError_(r);return}
     if(currentData===null)return;
     currentData.weeks=r.weeks;currentData.referrees=r.referrees;currentData.referralReward=r.referralReward;currentData.careerReward=r.careerReward||null;
     currentData.read_source=r.read_source;currentData.snapshot_as_of=r.snapshot_as_of;
@@ -508,7 +508,7 @@ async function loadReferreeDetail(refId){
   try{
     var r=await callApi({action:'viewReferree',sessionToken:token,referreeStaffId:refId,startDate:document.getElementById('startDate').value,ua:ua,previewAs:previewAs||''});
     if(s!==latest)return;document.getElementById('loading').classList.remove('on');setBusy(false);
-    if(!r||!r.ok){handleErr(r&&r.error);return}
+    if(!r||!r.ok){handleRewardReadError_(r);return}
     updatePreviewControls(r);
     document.getElementById('summaryArea').innerHTML='<div class="scard" style="grid-column:1/-1"><div class="sl">被紹介者</div><div class="sv">'+esc(r.refName)+'の明細</div></div>';
     document.getElementById('weeksArea').innerHTML=r.weeks?renderWeeksHTML(r.weeks,true,null):'<div class="empty-w">データなし</div>';
@@ -678,6 +678,12 @@ function renderWeeksHTML(weeks,full,refByWeek){var html='';
     html+='</div>';});return html}
 
 function savedRewardGroupId_(value){var id=String(value||'').trim().toLowerCase();return /^[a-z0-9_]+$/.test(id)?id:'main'}
+function handleRewardReadError_(result,includeReason){
+  if(window.ECOPITA_SITE.group!=='main' && result?.reason==='group_reward_forbidden'){
+    handleErr('この報酬確認は利用できません');return;
+  }
+  handleErr(result?.error||(includeReason?result?.reason:undefined));
+}
 function handleErr(msg){msg=msg||'エラー';
   renderSnapshotAsOf_(null);
   if(currentData){delete currentData.read_source;delete currentData.snapshot_as_of;}

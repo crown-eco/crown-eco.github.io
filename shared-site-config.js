@@ -502,6 +502,11 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
       if (op === 'receipt_lookup') {
         try { return root.S2FormRead.companyReceipt(body.value,payload.case_id); } catch (_) { return denied(); }
       }
+      if (op === 'reward' && root.ECOPITA_SITE.group !== 'main' &&
+          exactContractRecord(body.value,['ok','reason','error']) && body.value.ok === false &&
+          body.value.reason === 'group_reward_forbidden' && body.value.error === 'この報酬確認は利用できません') {
+        return body.value;
+      }
       return valid(op,payload,body.value,group || root.ECOPITA_SITE.group)
         ? body.value : denied();
     })();
