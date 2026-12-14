@@ -221,8 +221,13 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
         strings.every(function(key){return typeof row[key] === 'string';}) &&
         numbers.every(function(key){return Number.isFinite(row[key]);});
     }
-    function items(rows) {
-      return Array.isArray(rows) && rows.every(function(row){return fields(row,['name'],['price','qty','subtotal'],[]);});
+    function items(rows, quoteMeta) {
+      return Array.isArray(rows) && rows.every(function(row, index) {
+        var extra = quoteMeta && index === 0 && row !== null && typeof row === 'object' ?
+          ['_amount_snapshot','_amount_sources'].filter(function(key){return Object.hasOwn(row,key);}) : [];
+        return extra.every(function(key){var meta = row[key];return meta !== null && typeof meta === 'object' && !Array.isArray(meta);}) &&
+          fields(row,['name'],['price','qty','subtotal'],extra);
+      });
     }
     function validSummary(summary) {
       return summary === null || (
@@ -247,7 +252,7 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
           }) && validSummary(row.paymentSummary);
       }) && value.versions.every(function(row) {
         return fields(row,['doc_type','expiry','note','coupon','staff_id','created'],['ver'],['items']) &&
-          Number.isSafeInteger(row.ver) && ['見積書','診断見積書'].includes(row.doc_type) && items(row.items);
+          Number.isSafeInteger(row.ver) && ['見積書','診断見積書'].includes(row.doc_type) && items(row.items, true);
       });
   }
   function load(op, group, token, payload, current, existing, receiptGasBaseline) {
@@ -468,9 +473,9 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
         try { response = await read(); } catch (_) { return fallback(); }
         if (!active()) return denied();
         if (response.status >= 500) return fallback();
-        if ([401,403,409].includes(response.status)) {
-          return {ok:false,companyReadBlocked:true,error:response.status===401?'セッションが無効です。再ログインしてください。':
-            response.status===409?'反映の状況が確認できませんでした。もう一度確認してください。':'契約一覧を表示する権限を確認できませんでした。'};
+        if (response.status === 401 || response.status === 403) return fallback();
+        if (response.status === 409) {
+          return {ok:false,companyReadBlocked:true,error:'反映の状況が確認できませんでした。もう一度確認してください。'};
         }
         if (response.status === 400) {
           var rejected;
