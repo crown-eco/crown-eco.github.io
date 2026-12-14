@@ -335,10 +335,13 @@ input:focus{outline:2px solid var(--purple);outline-offset:2px}input:disabled{ba
       try {
         var data=await call('card_pay_status',sending.input,{request_id:sending.token},Math.max(1,deadline-Date.now()));
         if (data && (data.fallback==='gas_before_writer' || data.reason==='reload_required' ||
-            data.reason==='not_open' && data.status!=='not_found'))return {ok:false,status:'unknown'};
-        if(data && data.status==='accepted' && data.request_id===sending.token)confirmed=true;
-        if(data && data.status==='checking')keepChecking=true;
-        if(data && data.status!=='accepted' && data.status!=='not_found' && data.status!=='checking')return data;
+            data.reason==='not_open' && data.status!=='not_found')) {
+          if (!confirmed) return {ok:false,status:'unknown'};
+        } else if (data) {
+          if(data.status==='accepted' && data.request_id===sending.token)confirmed=true;
+          if(data.status==='checking')keepChecking=true;
+          if(data.status!=='accepted' && data.status!=='not_found' && data.status!=='checking')return data;
+        }
       } catch(ignored) { /* A read failure does not authorize another send. */ }
       var remaining=deadline-Date.now();
       if(remaining>0)await new Promise(function(resolve){setTimeout(resolve,Math.min(delay,remaining));});

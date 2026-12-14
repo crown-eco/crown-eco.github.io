@@ -21,8 +21,8 @@
     },
     {
       "path": "card-pay.html",
-      "size": 33079,
-      "sha256": "130db30c5b0cc4ee09c3cecef41ee96886e4798a905a50ffc07c02ca8b20ab35"
+      "size": 33127,
+      "sha256": "1397c3b921e6268e119e609d0d28121b56be7b87fd50c6f299980d16335ba567"
     },
     {
       "path": "cases.html",
@@ -231,6 +231,12 @@
     }
   ],
   "file_sources": [
+    {
+      "path": "card-pay.html",
+      "source_commit": "1e6096d4989a8f416f806b25133ab9b2106898b3",
+      "source_sha256": "1397c3b921e6268e119e609d0d28121b56be7b87fd50c6f299980d16335ba567",
+      "sha256": "1397c3b921e6268e119e609d0d28121b56be7b87fd50c6f299980d16335ba567"
+    },
     {
       "path": "cases.html",
       "source_commit": "b7ce6a0e2fc04997e3b9cce1d6968fbd0111cf4a",
