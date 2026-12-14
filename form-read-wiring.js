@@ -6,7 +6,7 @@
   const page = root.location.pathname.split('/').pop();
   const operationForPage = { 'quote.html':'quote_lookup', 'reserve.html':'reserve_lookup', 'receipt.html':'receipt_lookup' };
   const orderOps = ['lookup','duplicate_guard_lookup','staff_lookup','staff_flags'];
-  const allowed = new Set(['unsupported','material_stale','timeout','temporary_5xx','stage_off']);
+  const allowed = new Set(['unsupported','material_stale','timeout','temporary_5xx','stage_off','cloud_refused','transport_failed']);
   const ids = new Map();
   const original = /(?:^|[^\p{L}\p{N}])(?:AC|AR|ES|AP|AT|GP|AG)\s*[-_]?\s*\d{4,}/iu;
   let previousToken, clearSession = () => ids.clear();
@@ -20,11 +20,12 @@
     if (!session?.token || !session.staffId || !(expiry > Date.now())) return null;
     return {token:session.token,actor:String(session.staffId),site:site.siteSlot,scope:'form',epoch:String(expiry),authVersion:1,conditionKey:page};
   }
+  function unknownControl() { return Object.assign(Error('control_unknown'), {reason:'control_unknown'}); }
   async function request(url, init, timing) {
     const target = new URL(url), operation = target.pathname.split('/').pop();
-    if (target.origin !== new URL(site.baseUrl).origin || !init.signal || init.signal.aborted) throw Error('configuration');
+    if (target.origin !== new URL(site.baseUrl).origin || !init.signal || init.signal.aborted) throw unknownControl();
     const headers = new Headers(init.headers), id = headers.get('x-request-id');
-    if (headers.get('authorization') !== 'Bearer '+context()?.token || !id || ids.size >= 64) throw Error('configuration');
+    if (headers.get('authorization') !== 'Bearer '+context()?.token || !id || ids.size >= 64) throw unknownControl();
     ids.set(id,operation);
     init.signal.addEventListener('abort',()=>ids.delete(id),{once:true});
     const latency = root.ECOPITA_SCREEN_LATENCY;
@@ -37,7 +38,7 @@
       return {status:response.status,ok:response.ok,async json(){
         try {
           const body=await response.json();
-          if(body?.control&&(body.control.request_id!==id||body.control.site!==site.siteSlot||body.control.operation!==operation))throw Error('control_unknown');
+          if(body?.control&&(body.control.request_id!==id||body.control.site!==site.siteSlot||body.control.operation!==operation))throw unknownControl();
           return body;
         } finally { init.signal.removeEventListener('abort', end); end(); }
       }};

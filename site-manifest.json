@@ -86,8 +86,8 @@
     },
     {
       "path": "form-read-wiring.js",
-      "size": 4998,
-      "sha256": "1b2483568ae10875ac8c64a13e47ad27f84047faef82c9fdcc7343e8e0bade1c"
+      "size": 5121,
+      "sha256": "be8a70b6263d4aa0f528d841dc0e951072059464c365be3fe3da272572a3d3b3"
     },
     {
       "path": "form-session-read.js",
@@ -166,8 +166,8 @@
     },
     {
       "path": "shared-cloud-call.js",
-      "size": 11465,
-      "sha256": "8ac3ab300222ac107df5128c4028b660856a0d7d90f97f564e9c2b0701bebcc2"
+      "size": 12745,
+      "sha256": "5ad13f66c3d54396cd9707fd2e3cf0f4b3b000b5cc4801b3496d768cc426ec32"
     },
     {
       "path": "shared-consent-photo.js",
@@ -274,6 +274,12 @@
       "sha256": "a93119e398ab73ffce535aecf87e30a4027e8522d64051cf72284d4abe3157a2"
     },
     {
+      "path": "form-read-wiring.js",
+      "source_commit": "120076b2d120f55b7dae371e72c3903ab28501a1",
+      "source_sha256": "be8a70b6263d4aa0f528d841dc0e951072059464c365be3fe3da272572a3d3b3",
+      "sha256": "be8a70b6263d4aa0f528d841dc0e951072059464c365be3fe3da272572a3d3b3"
+    },
+    {
       "path": "form-session-read.js",
       "source_commit": "b7ce6a0e2fc04997e3b9cce1d6968fbd0111cf4a",
       "source_sha256": "62c3465413a681ccb2855846f9dc772e1cf5c6cec1c383e6ce5962f4391fabd8",
@@ -320,6 +326,12 @@
       "source_commit": "efac61fa54bb2390fe9e7ac40abef01f88757d70",
       "source_sha256": "ea81c5635ccd86442c03043a604f0dcde081e5983d3b53d5cdd63baab7012bca",
       "sha256": "ea81c5635ccd86442c03043a604f0dcde081e5983d3b53d5cdd63baab7012bca"
+    },
+    {
+      "path": "shared-cloud-call.js",
+      "source_commit": "120076b2d120f55b7dae371e72c3903ab28501a1",
+      "source_sha256": "5ad13f66c3d54396cd9707fd2e3cf0f4b3b000b5cc4801b3496d768cc426ec32",
+      "sha256": "5ad13f66c3d54396cd9707fd2e3cf0f4b3b000b5cc4801b3496d768cc426ec32"
     },
     {
       "path": "shared-nav.js",

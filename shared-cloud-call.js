@@ -32,6 +32,7 @@
         !['fetch', 'context', 'control', 'fallbackPermit', 'gas', 'clearCache', 'relogin'].every(k => typeof io[k] === 'function')) throw fault('configuration');
     const base = new URL(config.baseUrl);
     if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash || base.pathname !== '/') throw fault('configuration');
+    const companyRead = /^site_[234]$/.test(config.siteSlot);
     const timeout = config.timeoutMs === undefined ? 15000 : config.timeoutMs;
     if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 75000) throw fault('configuration');
     const now = io.now || (() => performance.now());
@@ -110,27 +111,48 @@
         const deadline = new Promise((_, reject) => { expire = () => { controller.abort(); reject(fault('timeout')); }; });
         timer = setTimeout(expire, timeout);
         try {
-          const response = await race(Promise.race([Promise.resolve().then(() => io.fetch(new URL(route.path, base).href, {
-            method: 'POST', mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store',
-            referrerPolicy: 'no-referrer', signal: controller.signal,
-            headers: { 'content-type': 'application/json', authorization: 'Bearer ' + ctx.token,
-              'x-read-contract': VERSION, 'x-request-id': requestId },
-            body: JSON.stringify({ operation, payload })
-          })), deadline]));
+          let response;
+          try {
+            response = await race(Promise.race([Promise.resolve().then(() => io.fetch(new URL(route.path, base).href, {
+              method: 'POST', mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store',
+              referrerPolicy: 'no-referrer', signal: controller.signal,
+              headers: { 'content-type': 'application/json', authorization: 'Bearer ' + ctx.token,
+                'x-read-contract': VERSION, 'x-request-id': requestId },
+              body: JSON.stringify({ operation, payload })
+            })), deadline]));
+          } catch (error) {
+            current();
+            if (error?.reason === 'timeout' || error?.reason === 'control_unknown') throw error;
+            throw fault('transport_failed');
+          }
           current();
           if (response.status === 401) throw fault('unauthenticated');
           if (response.status === 403) throw fault('denied');
           // Body timeout is covered too. No response body/error text is ever logged.
-          const body = await race(Promise.race([Promise.resolve().then(() => response.json()), deadline]));
+          const temporary = [502, 503, 504].includes(response.status);
+          let body;
+          try { body = await race(Promise.race([Promise.resolve().then(() => response.json()), deadline])); }
+          catch (error) {
+            current();
+            if (['timeout', 'control_unknown'].includes(error?.reason)) throw error;
+            throw fault(companyRead && temporary ? 'temporary_5xx' : companyRead ? 'protocol_invalid' : 'transport_failed');
+          }
           current();
-          if (!body || body.contract !== VERSION || !STATES.has(body.state)) throw fault('protocol_invalid');
+          if (!body || body.contract !== VERSION || !STATES.has(body.state)) {
+            throw fault(companyRead && temporary ? 'temporary_5xx' : 'protocol_invalid');
+          }
           cold = ['cold', 'warm'].includes(body.temperature) ? body.temperature : 'unknown';
           SERVER_MS.forEach(k => { const n = body.timings && body.timings[k]; if (Number.isFinite(n) && n >= 0 && n <= 300000) server[k] = n; });
           if (['revoked', 'auth_version_changed'].includes(body.state)) throw fault('unauthenticated');
           if (['group_denied', 'scope_denied'].includes(body.state)) throw fault('denied');
+          if (companyRead && response.status === 503 && body.state === 'control_unknown' &&
+              !Object.hasOwn(body,'dto') && ['dto_key_unlisted','unimplemented','f2_unavailable'].includes(body.reason)) {
+            await race(Promise.race([control(body.control), deadline]));
+            throw fault('cloud_refused');
+          }
           if (['pending', 'control_unknown', 'readback_unknown', 'db_unavailable', 'deny_unavailable'].includes(body.state)) throw fault(body.state);
           await race(Promise.race([control(body.control), deadline]));
-          if ([502, 503, 504].includes(response.status)) throw fault('temporary_5xx');
+          if (temporary) throw fault('temporary_5xx');
           if (!response.ok) throw fault('http_failed');
           if (body.state === 'material_stale') throw fault('material_stale');
           if (body.state === 'unsupported') throw fault('unsupported');
@@ -141,8 +163,8 @@
           const reason = e && e.reason;
           if (['timeout', 'temporary_5xx', 'material_stale', 'unsupported', 'unauthenticated', 'denied',
             'pending', 'control_unknown', 'readback_unknown', 'db_unavailable', 'deny_unavailable',
-            'protocol_invalid', 'http_failed', 'aborted', 'superseded'].includes(reason)) throw fault(reason);
-          throw fault('transport_failed');
+            'protocol_invalid', 'transport_failed', 'cloud_refused', 'http_failed', 'aborted', 'superseded'].includes(reason)) throw fault(reason);
+          throw fault('control_unknown');
         } finally { clearTimeout(timer); cloudMs = Math.max(0, now() - start); }
       }
       try {
@@ -154,7 +176,9 @@
         } else {
           try { dto = await cloud(); finalReason = 'success'; }
           catch (e) {
-            if (!['timeout', 'temporary_5xx', 'material_stale', 'unsupported'].includes(e.reason)) throw e;
+            const existingFallback = ['timeout', 'temporary_5xx', 'material_stale', 'unsupported'].includes(e.reason);
+            const companyFallback = companyRead && ['cloud_refused', 'transport_failed'].includes(e.reason);
+            if (!existingFallback && !companyFallback) throw e;
             finalReason = e.reason;
             dto = await fallback(e.reason);
           }
