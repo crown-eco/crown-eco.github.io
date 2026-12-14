@@ -26,8 +26,8 @@
     },
     {
       "path": "cases.html",
-      "size": 32749,
-      "sha256": "e252eb963ec525084359e40ef392723fb63c02d0d1ac1db95adb23cf4128d5a4"
+      "size": 32770,
+      "sha256": "5fc2ca585042ca32dfaafdc9dcd716a4cc89379ae13a9e51038ca91afae9c235"
     },
     {
       "path": "company_dashboard.html",
@@ -36,8 +36,8 @@
     },
     {
       "path": "company-dashboard-f5.js",
-      "size": 9170,
-      "sha256": "9b3e7c3fb40cea7ed2a160ab4e4468f86c84a7bd46229176fe2d702455f76c90"
+      "size": 9427,
+      "sha256": "fb4f46c0599cdef9bb90501e23400df6fe0dafe42d080f929ca9ea365c560d12"
     },
     {
       "path": "dashboard-analytics-core.js",
@@ -106,8 +106,8 @@
     },
     {
       "path": "invoice.html",
-      "size": 78672,
-      "sha256": "c9d94230555ec1e56349adcedd6da68967b7b468f4b6b17773ed066c981a6be5"
+      "size": 78673,
+      "sha256": "124b83c4b353e53e7c1d515337ffbd0ee2778c32759cc5745fa1a6b3d21f4980"
     },
     {
       "path": "kanri-fix/index.html",
@@ -121,13 +121,13 @@
     },
     {
       "path": "main-screen-f5.js",
-      "size": 3834,
-      "sha256": "4b424c16738eea3ba4e0a4c91c8b9cd77131df706df8ce6ea30121fa90844c0d"
+      "size": 3838,
+      "sha256": "ee1349824c1dd57dc7d3a90568819cfccdaefb82fcd8fe215aa53ae0358aee09"
     },
     {
       "path": "portal.html",
-      "size": 64263,
-      "sha256": "ae588d52429aa9c38e265598781d135eca9e66ce542a761b31e6dac0f7a8f913"
+      "size": 64284,
+      "sha256": "308a06050d11832f4101dd2da8acc20a82d59f6469ad36d9fe7b1120b89cc1ee"
     },
     {
       "path": "privacy.html",
@@ -156,8 +156,8 @@
     },
     {
       "path": "reward.html",
-      "size": 57162,
-      "sha256": "53fb1175fd2692d00384fc729ec4ce2f6522e185c6bfdf5ea3f26225611fbb20"
+      "size": 57183,
+      "sha256": "c2e8bf976bfc029ae5ee474623548c0793bdb8436c6cc3f690fc3d6c50ae8aed"
     },
     {
       "path": "shared-auth.js",
@@ -239,9 +239,9 @@
     },
     {
       "path": "cases.html",
-      "source_commit": "b7ce6a0e2fc04997e3b9cce1d6968fbd0111cf4a",
-      "source_sha256": "e252eb963ec525084359e40ef392723fb63c02d0d1ac1db95adb23cf4128d5a4",
-      "sha256": "e252eb963ec525084359e40ef392723fb63c02d0d1ac1db95adb23cf4128d5a4"
+      "source_commit": "5526900595e8a5614b2827767e244991332b2e44",
+      "source_sha256": "5fc2ca585042ca32dfaafdc9dcd716a4cc89379ae13a9e51038ca91afae9c235",
+      "sha256": "5fc2ca585042ca32dfaafdc9dcd716a4cc89379ae13a9e51038ca91afae9c235"
     },
     {
       "path": "company_dashboard.html",
@@ -251,9 +251,9 @@
     },
     {
       "path": "company-dashboard-f5.js",
-      "source_commit": "efac61fa54bb2390fe9e7ac40abef01f88757d70",
-      "source_sha256": "9b3e7c3fb40cea7ed2a160ab4e4468f86c84a7bd46229176fe2d702455f76c90",
-      "sha256": "9b3e7c3fb40cea7ed2a160ab4e4468f86c84a7bd46229176fe2d702455f76c90"
+      "source_commit": "5526900595e8a5614b2827767e244991332b2e44",
+      "source_sha256": "fb4f46c0599cdef9bb90501e23400df6fe0dafe42d080f929ca9ea365c560d12",
+      "sha256": "fb4f46c0599cdef9bb90501e23400df6fe0dafe42d080f929ca9ea365c560d12"
     },
     {
       "path": "dashboard-analytics.js",
@@ -299,21 +299,21 @@
     },
     {
       "path": "invoice.html",
-      "source_commit": "efac61fa54bb2390fe9e7ac40abef01f88757d70",
-      "source_sha256": "461f1781e1405ad52b4a9701e57693bf2f8fc2c8798570865891188b9b9552e8",
-      "sha256": "c9d94230555ec1e56349adcedd6da68967b7b468f4b6b17773ed066c981a6be5"
+      "source_commit": "5526900595e8a5614b2827767e244991332b2e44",
+      "source_sha256": "609297e37e66f440ccf4936b1fd102def66c6decac55563995b85403f5999972",
+      "sha256": "124b83c4b353e53e7c1d515337ffbd0ee2778c32759cc5745fa1a6b3d21f4980"
     },
     {
       "path": "main-screen-f5.js",
-      "source_commit": "efac61fa54bb2390fe9e7ac40abef01f88757d70",
-      "source_sha256": "4b424c16738eea3ba4e0a4c91c8b9cd77131df706df8ce6ea30121fa90844c0d",
-      "sha256": "4b424c16738eea3ba4e0a4c91c8b9cd77131df706df8ce6ea30121fa90844c0d"
+      "source_commit": "5526900595e8a5614b2827767e244991332b2e44",
+      "source_sha256": "ee1349824c1dd57dc7d3a90568819cfccdaefb82fcd8fe215aa53ae0358aee09",
+      "sha256": "ee1349824c1dd57dc7d3a90568819cfccdaefb82fcd8fe215aa53ae0358aee09"
     },
     {
       "path": "portal.html",
-      "source_commit": "b7ce6a0e2fc04997e3b9cce1d6968fbd0111cf4a",
-      "source_sha256": "ae588d52429aa9c38e265598781d135eca9e66ce542a761b31e6dac0f7a8f913",
-      "sha256": "ae588d52429aa9c38e265598781d135eca9e66ce542a761b31e6dac0f7a8f913"
+      "source_commit": "5526900595e8a5614b2827767e244991332b2e44",
+      "source_sha256": "308a06050d11832f4101dd2da8acc20a82d59f6469ad36d9fe7b1120b89cc1ee",
+      "sha256": "308a06050d11832f4101dd2da8acc20a82d59f6469ad36d9fe7b1120b89cc1ee"
     },
     {
       "path": "receipt.html",
@@ -329,9 +329,9 @@
     },
     {
       "path": "reward.html",
-      "source_commit": "08f359b8a357196021215043e178701b0426357e",
-      "source_sha256": "b325ed5b3d51af7ee06c8fc58c4bb1ed72791af375fad54cd985ea51a20f6e96",
-      "sha256": "53fb1175fd2692d00384fc729ec4ce2f6522e185c6bfdf5ea3f26225611fbb20"
+      "source_commit": "5526900595e8a5614b2827767e244991332b2e44",
+      "source_sha256": "b8b26f74fe67b56d9e60f034e3b0d8a211ef721ee0ebb47c6a04a5d8087a3474",
+      "sha256": "c2e8bf976bfc029ae5ee474623548c0793bdb8436c6cc3f690fc3d6c50ae8aed"
     },
     {
       "path": "s4-screen-command.js",

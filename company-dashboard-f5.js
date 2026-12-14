@@ -114,7 +114,7 @@
       return original;
     }
     var result=await cloud;
-    if(valid() && result.status===503) {
+    if(valid() && result.status===503 && !(result.body?.contract===contract && result.body.retry==='none')) {
       await retryDelay(signal);
       if(valid()) result=await read();
     }
@@ -151,15 +151,18 @@
       return original;
     }
     var result=await cloud;
-    if (valid() && result.status===503) {
+    if (valid() && result.status===503 && !(result.body?.contract===contract && result.body.retry==='none')) {
       await retryDelay(signal);
       if (valid()) result=await transport(origin,token,'',period,19000,signal).catch(function(){return {status:599,body:null};});
     }
     if (!valid()) return {ok:false,error:'session_invalid'};
-    if (ready(result)) return result.body.value;
-    if (result.status>=500 || (result.status===403 && result.body?.contract===contract &&
-        result.body.state==='blocked' && result.body.reason==='viewer_not_listed')) return legacy();
-    return {ok:false,error:result.status===401?'session_invalid':'permission_denied'};
+    if (!ready(result)) return legacy();
+    var value = result.body.value;
+    if (value.mode === 'group' || !value.period || Array.isArray(value.period) ||
+        typeof value.period.type !== 'string' || typeof value.period.start !== 'string' ||
+        typeof value.period.end !== 'string' || !value.kpi || typeof value.kpi !== 'object' ||
+        Array.isArray(value.kpi) || !Array.isArray(value.ranking)) return legacy();
+    return value;
   }
   root.ECOPITA_COMPANY_DASHBOARD=Object.freeze({load:load});
 })(window);
