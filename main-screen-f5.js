@@ -41,7 +41,19 @@
     };
     if(config.mode==='shadow'){
       var baseline=await options.legacy();
-      if(options.acceptValue(baseline)){
+      if(op==='contract_list'){
+        void loading.then(function(result){
+          if(!active())return;
+          if(result.status===503&&result.body?.contract===contract&&result.body.state==='blocked'&&
+              result.body.reason==='source_unavailable')
+            return send(origin,op,token,{outcome:'cloud_503',reason:'source_unavailable'},true);
+          if(!ready(result))return;
+          var equal=options.acceptValue(baseline)&&options.comparisonFields.every(function(key){
+            return JSON.stringify(canonical(baseline[key]))===JSON.stringify(canonical(result.body.value[key]));
+          });
+          return send(origin,op,token,{outcome:equal?'match':'differ'},true);
+        }).catch(function(){});
+      }else if(options.acceptValue(baseline)){
         void loading.then(function(result){
           if(!active()||!ready(result))return;
           var fields=options.comparisonFields.filter(function(key){
@@ -56,6 +68,8 @@
     if(!active())return options.blocked('session_invalid');
     if(ready(result))return result.body.value;
     if(result.status>=500)return options.legacy();
+    if(op==='contract_list'&&result.status===400&&result.body?.contract===contract&&
+        result.body.state==='blocked'&&result.body.reason==='input_invalid')return options.legacy();
     if(result.status===409)return options.blocked('write_visibility_hold');
     return options.blocked(result.status===401?'session_invalid':'forbidden_scope');
   }

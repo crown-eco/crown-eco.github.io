@@ -19,23 +19,111 @@
     });
   }
 
-  function transport(origin, token, suffix, payload, budget) {
+  function transport(origin, token, suffix, payload, budget, signal, group) {
     var controller = new AbortController();
+    var abort = function() { controller.abort(); };
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort',abort,{once:true});
     var timer = root.setTimeout(function() { controller.abort(); },budget);
-    return root.fetch(origin+path+suffix,{
+    return root.fetch(origin+(group ? '/interface/f5/company/read/company_dashboard' : path)+suffix,{
+      ...(group ? {mode:'cors',referrerPolicy:'no-referrer'} : {}),
       method:'POST',cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal,
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Read-Contract':contract,
-        'X-Request-ID':root.crypto.randomUUID()},
+        'X-Request-ID':root.crypto.randomUUID(), ...(group ? {'X-Company-Group':group} : {})},
       body:JSON.stringify({operation:'company_dashboard',payload:payload})
     }).then(async function(response) {
       if (response.status === 204) return {status:204};
       // Preserve real auth denial even if an intermediary strips its body.
       var body = await response.json().catch(function() { return null; });
       return {status:response.status,body:body};
-    }).finally(function() { root.clearTimeout(timer); });
+    }).finally(function() { root.clearTimeout(timer); signal?.removeEventListener('abort',abort); });
   }
 
-  async function load(payload, legacy, stillCurrent) {
+  function retryDelay(signal) {
+    return new Promise(function(resolve) {
+      if (signal?.aborted) { resolve(); return; }
+      function finish() {
+        root.clearTimeout(timer);
+        signal?.removeEventListener('abort',finish);
+        resolve();
+      }
+      var timer=root.setTimeout(finish,750);
+      signal?.addEventListener('abort',finish,{once:true});
+    });
+  }
+
+  function groupShape(value, group, period) {
+    var exact = function(object, fields) {
+      return object && typeof object==='object' && !Array.isArray(object) &&
+        Object.keys(object).length===fields.length && fields.every(function(key) { return Object.hasOwn(object,key); });
+    };
+    var breakdown = function(v) {
+      var keys=['lost','phone_lost','hold','yoyaku'];
+      return exact(v,keys) && keys.every(function(k) { return Number.isFinite(v[k]); });
+    };
+    var kpi=['juchu_count','loss_count','uriage_count','uriage_amount','ad_cost','keihi','co_fee','royalty_yoshida','tenokori','lost_count'];
+    var amounts=['juchu_count','loss_count','uriage_count','uriage_amount','ad_cost','lost_count','yoyaku_count','hold_count'];
+    return exact(value,['ok','mode','group','built_at','period','kpi','ranking']) && value.ok===true &&
+      value.mode==='group' && Number.isSafeInteger(value.built_at) &&
+      exact(value.group,['id','display_name','royalty_label']) && value.group.id===group &&
+      typeof value.group.display_name==='string' && typeof value.group.royalty_label==='string' &&
+      exact(value.period,['type','start','end']) && value.period.type===period.period_type &&
+      value.period.start===period.start_date && value.period.end===period.end_date &&
+      exact(value.kpi,kpi.concat('lost_breakdown')) && breakdown(value.kpi.lost_breakdown) &&
+      kpi.every(function(key) { return Number.isFinite(value.kpi[key]); }) &&
+      Array.isArray(value.ranking) && value.ranking.every(function(row) {
+        return exact(row,amounts.concat(['staff_id','staff_name','area','lost_breakdown'])) &&
+          ['staff_id','staff_name','area'].every(function(key) { return typeof row[key]==='string'; }) &&
+          breakdown(row.lost_breakdown) && amounts.every(function(key) { return Number.isFinite(row[key]); });
+      });
+  }
+
+  async function loadSelected(payload, legacy, stillCurrent, signal) {
+    var session=root.ECOPITA_SESSION, group=payload.group==='group:all'?'all':payload.group;
+    if(root.ECOPITA_SITE?.group!=='main' || payload.siteGroup || typeof group!=='string' ||
+        group==='main' || !/^[a-z][a-z0-9_-]{0,31}$/.test(group) || !session?.token ||
+        session.token!==payload.token || !(session.isAdmin===true || session.role==='admin')) return legacy();
+    var mode=root.ECOPITA_COMPANY_DASHBOARD_SWITCH_MODE?.(group);
+    if(mode!=='shadow' && mode!=='primary') return legacy();
+    var origin=root.ECOPITA_FORM_READ_SITE?.baseUrl;
+    try { var url=new URL(origin); if(url.origin!==origin || url.protocol!=='https:') return legacy(); }
+    catch (_) { return legacy(); }
+    var token=session.token;
+    var period={period_type:payload.period_type,start_date:payload.start_date,end_date:payload.end_date};
+    var valid=function() { return !signal?.aborted && stillCurrent() && root.ECOPITA_SESSION?.token===token; };
+    var read=function() {
+      return transport(origin,token,'',period,19000,signal,group).catch(function() { return {status:599}; });
+    };
+    var ready=function(result) {
+      return result.status===200 && result.body?.contract===contract && result.body.state==='ready' &&
+        (result.body.mode==='shadow' || result.body.mode==='primary') && groupShape(result.body.value,group,period);
+    };
+    var cloud=read();
+    if(mode==='shadow') {
+      var original=await legacy();
+      if(original?.ok===true && original.mode==='group' && original.group?.id===group) {
+        void cloud.then(function(result) {
+          if(!valid() || !ready(result)) return;
+          var differences=['mode','group','period','kpi','ranking'].filter(function(field) {
+            return JSON.stringify(canonical(original[field]))!==JSON.stringify(canonical(result.body.value[field]));
+          });
+          return transport(origin,token,'/compare',{group_comparison:true,group_id:group,period_type:period.period_type,
+            differences:differences},5000,signal);
+        }).catch(function() {});
+      }
+      return original;
+    }
+    var result=await cloud;
+    if(valid() && result.status===503) {
+      await retryDelay(signal);
+      if(valid()) result=await read();
+    }
+    if(!valid()) return {ok:false,error:'session_invalid'};
+    return ready(result)?result.body.value:legacy();
+  }
+
+  async function load(payload, legacy, stillCurrent, signal) {
+    if(payload.group!=='all' && !payload.siteGroup) return loadSelected(payload,legacy,stillCurrent,signal);
     var config = root.ECOPITA_COMPANY_DASHBOARD_F5, session = root.ECOPITA_SESSION;
     if (!config || !['shadow','primary'].includes(config.mode) ||
         root.ECOPITA_SITE?.group !== 'main' || payload.siteGroup || payload.group !== 'all' ||
@@ -45,11 +133,11 @@
     if (!origin) return legacy();
     var token=session.token;
     var valid = function() {
-      return stillCurrent() && root.ECOPITA_SESSION?.token===token;
+      return !signal?.aborted && stillCurrent() && root.ECOPITA_SESSION?.token===token;
     };
     var period = {type:payload.period_type,from:payload.start_date,to:payload.end_date};
-    var cloud = Promise.resolve().then(function() { return transport(origin, token, '', period, 19000); })
-      .catch(function() { return {status:503,body:null}; });
+    var cloud = Promise.resolve().then(function() { return transport(origin, token, '', period, 19000, config.mode==='primary'?signal:undefined); })
+      .catch(function() { return {status:599,body:null}; });
     var ready = function(result) { return result.status===200 && result.body?.contract===contract &&
       result.body.state==='ready' && result.body.value?.ok===true; };
     if (config.mode==='shadow') {
@@ -63,6 +151,10 @@
       return original;
     }
     var result=await cloud;
+    if (valid() && result.status===503) {
+      await retryDelay(signal);
+      if (valid()) result=await transport(origin,token,'',period,19000,signal).catch(function(){return {status:599,body:null};});
+    }
     if (!valid()) return {ok:false,error:'session_invalid'};
     if (ready(result)) return result.body.value;
     if (result.status>=500 || (result.status===403 && result.body?.contract===contract &&

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<script src="./shared-site-config.js?v=20261213-company-f5-v1"></script>
-<script src="./company-dashboard-f5.js"></script>
+<script src="./shared-site-config.js?v=20261214-dashboard-switch"></script>
+<script src="./company-dashboard-f5.js?v=20261214-dashboard-switch"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>会社収益ダッシュボード</title>
@@ -1374,7 +1374,11 @@ function reloadDashboard_(interactionStartedAt) {
   if (STATE.viewTab === 'advconfirm') loadAdvConfirm_();
 }
 
+var activeDashboardCloudRead_ = null;
 async function loadDashboard_(interactionStartedAt) {
+  activeDashboardCloudRead_?.abort();
+  var cloudRead = new AbortController();
+  activeDashboardCloudRead_ = cloudRead;
   renderSnapshotAsOf_(null);
   if (window.ECOPITA_SITE_BLOCKED) return;
   if (SESSION && !canUseDashboard_()) {
@@ -1413,7 +1417,7 @@ async function loadDashboard_(interactionStartedAt) {
     }
     var f5Dashboard = window.ECOPITA_COMPANY_DASHBOARD;
     var res = await (f5Dashboard
-      ? f5Dashboard.load(payload,loadExistingDashboard,dashboardCurrent)
+      ? f5Dashboard.load(payload,loadExistingDashboard,dashboardCurrent,cloudRead.signal)
       : loadExistingDashboard());
     if (!usedExistingDashboard && res?.ok) timing.path = 'cloud';
     var responseReceivedAt = dashboardPerformanceNow_();

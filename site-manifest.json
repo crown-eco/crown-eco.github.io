@@ -31,13 +31,13 @@
     },
     {
       "path": "company_dashboard.html",
-      "size": 93534,
-      "sha256": "a79fa910357c84d5d9a94d8e06e92264b2ec2711b067cb488445e82722f80227"
+      "size": 93740,
+      "sha256": "50ee94d510733dfe70aeb1e29a32a62ac55bf5fe81dab822bd69b1e825d62cb8"
     },
     {
       "path": "company-dashboard-f5.js",
-      "size": 3735,
-      "sha256": "3ef717aa7164e649dbe19e9e71ff23363fa2d74676557e6b6c034041a263f970"
+      "size": 9170,
+      "sha256": "9b3e7c3fb40cea7ed2a160ab4e4468f86c84a7bd46229176fe2d702455f76c90"
     },
     {
       "path": "dashboard-analytics-core.js",
@@ -106,8 +106,8 @@
     },
     {
       "path": "invoice.html",
-      "size": 78652,
-      "sha256": "2d92650568f1df7b880929ff55aacc4aafd921a60207ed330d021b934bd82cd8"
+      "size": 78672,
+      "sha256": "c9d94230555ec1e56349adcedd6da68967b7b468f4b6b17773ed066c981a6be5"
     },
     {
       "path": "kanri-fix/index.html",
@@ -121,8 +121,8 @@
     },
     {
       "path": "main-screen-f5.js",
-      "size": 2911,
-      "sha256": "cc31b98bea14c0f70821bbd9179485c2769b8839049313cfb741d38d3535d4d2"
+      "size": 3834,
+      "sha256": "4b424c16738eea3ba4e0a4c91c8b9cd77131df706df8ce6ea30121fa90844c0d"
     },
     {
       "path": "portal.html",
@@ -229,9 +229,15 @@
     },
     {
       "path": "company_dashboard.html",
-      "source_commit": "b7ce6a0e2fc04997e3b9cce1d6968fbd0111cf4a",
-      "source_sha256": "a79fa910357c84d5d9a94d8e06e92264b2ec2711b067cb488445e82722f80227",
-      "sha256": "a79fa910357c84d5d9a94d8e06e92264b2ec2711b067cb488445e82722f80227"
+      "source_commit": "efac61fa54bb2390fe9e7ac40abef01f88757d70",
+      "source_sha256": "50ee94d510733dfe70aeb1e29a32a62ac55bf5fe81dab822bd69b1e825d62cb8",
+      "sha256": "50ee94d510733dfe70aeb1e29a32a62ac55bf5fe81dab822bd69b1e825d62cb8"
+    },
+    {
+      "path": "company-dashboard-f5.js",
+      "source_commit": "efac61fa54bb2390fe9e7ac40abef01f88757d70",
+      "source_sha256": "9b3e7c3fb40cea7ed2a160ab4e4468f86c84a7bd46229176fe2d702455f76c90",
+      "sha256": "9b3e7c3fb40cea7ed2a160ab4e4468f86c84a7bd46229176fe2d702455f76c90"
     },
     {
       "path": "dashboard-analytics.js",
@@ -247,9 +253,15 @@
     },
     {
       "path": "invoice.html",
-      "source_commit": "9d4b088268e14ae322ebb93a0626dfc2d6f94c9e",
-      "source_sha256": "3aca93052770994c68ae4add13925415ab7324e2b41ccd3daf8a1b9077bce334",
-      "sha256": "2d92650568f1df7b880929ff55aacc4aafd921a60207ed330d021b934bd82cd8"
+      "source_commit": "efac61fa54bb2390fe9e7ac40abef01f88757d70",
+      "source_sha256": "461f1781e1405ad52b4a9701e57693bf2f8fc2c8798570865891188b9b9552e8",
+      "sha256": "c9d94230555ec1e56349adcedd6da68967b7b468f4b6b17773ed066c981a6be5"
+    },
+    {
+      "path": "main-screen-f5.js",
+      "source_commit": "efac61fa54bb2390fe9e7ac40abef01f88757d70",
+      "source_sha256": "4b424c16738eea3ba4e0a4c91c8b9cd77131df706df8ce6ea30121fa90844c0d",
+      "sha256": "4b424c16738eea3ba4e0a4c91c8b9cd77131df706df8ce6ea30121fa90844c0d"
     },
     {
       "path": "portal.html",
