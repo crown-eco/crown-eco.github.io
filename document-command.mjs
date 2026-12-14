@@ -52,7 +52,7 @@ export async function submitSavedDocument({operation,saved,payload,legacy,sessio
   return issueDocument({enabled:true, site, group, ownCase:true, envelope, wait, clock, legacy:old,
     async submit(body) {
       const response=await fetcher(endpoint+'document',{method:'POST',headers:{...headers,'content-type':'application/json'},
-        body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15_000)});
+        body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(25_000)});
       const value=await response.json();
       if (value?.contract!=='f5-command-fake-v1') return null;
       const bound=value.operationId===envelope.operationId;

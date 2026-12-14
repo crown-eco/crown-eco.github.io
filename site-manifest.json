@@ -67,7 +67,7 @@
     {
       "path": "document-command.mjs",
       "size": 3924,
-      "sha256": "53347fa9b4880b85b7adf07219f6b18b357b59e969fa1a19dcb44fb53d18fdf6"
+      "sha256": "07a72881ce3d96177346e75bde2098b9b330c9e4703c609203db2d8cf0b7ec7d"
     },
     {
       "path": "estimate.html",
@@ -254,6 +254,12 @@
       "source_commit": "b7ce6a0e2fc04997e3b9cce1d6968fbd0111cf4a",
       "source_sha256": "acaf24763559214fa2f44eeaaab3cfd5ada9ff8974eeebd3efe9fd7ff228db2f",
       "sha256": "acaf24763559214fa2f44eeaaab3cfd5ada9ff8974eeebd3efe9fd7ff228db2f"
+    },
+    {
+      "path": "document-command.mjs",
+      "source_commit": "e0606cf91bbc07e96f8651a88885ba560182567b",
+      "source_sha256": "07a72881ce3d96177346e75bde2098b9b330c9e4703c609203db2d8cf0b7ec7d",
+      "sha256": "07a72881ce3d96177346e75bde2098b9b330c9e4703c609203db2d8cf0b7ec7d"
     },
     {
       "path": "estimate.html",
