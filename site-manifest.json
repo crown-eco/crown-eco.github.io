@@ -211,8 +211,8 @@
     },
     {
       "path": "shared-site-config.js",
-      "size": 31334,
-      "sha256": "067fdee5c83de6e4bd87a9ad8bdc52bd8cf72a0861f1aef929101ae067291712"
+      "size": 31335,
+      "sha256": "f4576bca7e2229edc945adc30278bb7d41c6e0a98efbd5e8f73166bc71694781"
     },
     {
       "path": "write-async-status.js",
@@ -353,9 +353,9 @@
     },
     {
       "path": "shared-site-config.js",
-      "source_commit": "f580cba58bf0c9663f088ebcf61ceb3f84a6562c",
+      "source_commit": "1745dee77d140b993e6885a0959107bed9c029ba",
       "source_sha256": "8ce444f5ddf57fb19789069f72730c89e92e40ac2cb055a34157367c2c3d0a51",
-      "sha256": "067fdee5c83de6e4bd87a9ad8bdc52bd8cf72a0861f1aef929101ae067291712"
+      "sha256": "f4576bca7e2229edc945adc30278bb7d41c6e0a98efbd5e8f73166bc71694781"
     }
   ]
 }
