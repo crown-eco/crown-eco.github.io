@@ -472,7 +472,12 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
           return {ok:false,companyReadBlocked:true,error:response.status===401?'セッションが無効です。再ログインしてください。':
             response.status===409?'反映の状況が確認できませんでした。もう一度確認してください。':'契約一覧を表示する権限を確認できませんでした。'};
         }
-        if (response.status === 400) return denied();
+        if (response.status === 400) {
+          var rejected;
+          try { rejected = await response.json(); } catch (_) { return denied(); }
+          return active() && rejected?.contract === 'f5-fake-v1' && rejected.state === 'blocked' &&
+            rejected.reason === 'input_invalid' ? fallback() : denied();
+        }
         var body;
         try { body = await response.json(); } catch (_) { return fallback(); }
         if (!active()) return denied();
