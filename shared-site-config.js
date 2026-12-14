@@ -473,22 +473,14 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
         try { response = await read(); } catch (_) { return fallback(); }
         if (!active()) return denied();
         if (response.status >= 500) return fallback();
-        if (response.status === 401 || response.status === 403) return fallback();
+        // Only 409 (write visibility hold) stops here. Every other non-200 goes to GAS, which authorizes again.
         if (response.status === 409) {
           return {ok:false,companyReadBlocked:true,error:'反映の状況が確認できませんでした。もう一度確認してください。'};
         }
-        if (response.status === 400) {
-          var rejected;
-          try { rejected = await response.json(); } catch (_) { return denied(); }
-          return active() && rejected?.contract === 'f5-fake-v1' && rejected.state === 'blocked' &&
-            rejected.reason === 'input_invalid' ? fallback() : denied();
-        }
+        if (response.status !== 200) return fallback();
         var body;
         try { body = await response.json(); } catch (_) { return fallback(); }
         if (!active()) return denied();
-        if (response.status === 404 && body?.contract === 'f5-fake-v1' &&
-            body.state === 'blocked' && body.reason === 'operation_off') return fallback();
-        if (response.status !== 200) return denied();
         return exactContractRecord(body,['contract','state','mode','value']) && body.contract === 'f5-fake-v1' &&
           body.state === 'ready' && body.mode === 'primary' && companyContractPrimaryDto(body.value) ? body.value : fallback();
       })();
