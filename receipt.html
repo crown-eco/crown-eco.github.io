@@ -912,12 +912,17 @@ async function issueReceipt() {
     document.getElementById('receipt_done_detail').textContent = data.command ? '領収書を受け付けました。PDFとメールの送信処理中です。' : payload.email + ' に領収書を送信しました。';
     window.scrollTo(0, 0);
 
-    var asyncPayload = Object.assign({}, data, payload, { form_type: 'receipt_async' });
-    if (!await submitSavedDocument_('receipt', data, payload, function() {
-      fetch(GAS_URL, { method: 'POST', keepalive: true, body: JSON.stringify(asyncPayload) }).catch(function(){});
-    }, document.getElementById('receipt_done_detail'))) {
+    var savedPayload = Object.assign({}, payload, {
+      email: typeof data.email === 'string' ? data.email : payload.email,
+      cc_emails: Array.isArray(data.cc_emails) ? data.cc_emails : payload.cc_emails
+    });
+    var asyncPayload = { form_type: 'receipt_async', case_id: payload.case_id,
+      receipt_id: data.receipt_id, issue_date: data.issue_date || payload.issue_date };
+    function sendLegacy() {
       fetch(GAS_URL, { method: 'POST', keepalive: true, body: JSON.stringify(asyncPayload) }).catch(function(){});
     }
+    if (!await submitSavedDocument_('receipt', data, savedPayload, sendLegacy,
+        document.getElementById('receipt_done_detail'))) sendLegacy();
   } catch(e) {
     showError('preview_error', gasCallErrorMessage(e));
     btn.disabled = false;
