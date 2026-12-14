@@ -490,22 +490,15 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
     }
     return (async function() {
       var response;
-      try { response = await read(); } catch (_) { return denied(); }
+      try { response = await read(); } catch (_) { return fallback(); }
       if (!active()) return denied();
-      if (response.status === 503) return fallback();
-      if (response.status === 404) {
-        var unavailable;
-        try { unavailable = await response.json(); } catch (_) { return denied(); }
-        return unavailable?.contract === 'f5-fake-v1' && unavailable.state === 'blocked' && unavailable.reason === 'operation_off' ? fallback() : denied();
-      }
-      if (response.status !== 200) return denied();
+      if (response.status !== 200) return fallback();
       var body;
-      try { body = await response.json(); } catch (_) { return denied(); }
-      if (!active() || body?.state !== 'ready' || body.contract !== 'f5-fake-v1') return denied();
-      if (body.mode === 'shadow') return fallback();
-      if (body.mode !== 'primary') return denied();
+      try { body = await response.json(); } catch (_) { return fallback(); }
+      if (!active()) return denied();
+      if (body?.state !== 'ready' || body.contract !== 'f5-fake-v1' || body.mode !== 'primary') return fallback();
       if (op === 'receipt_lookup') {
-        try { return root.S2FormRead.companyReceipt(body.value,payload.case_id); } catch (_) { return denied(); }
+        try { return root.S2FormRead.companyReceipt(body.value,payload.case_id); } catch (_) { return fallback(); }
       }
       if (op === 'reward' && root.ECOPITA_SITE.group !== 'main' &&
           exactContractRecord(body.value,['ok','reason','error']) && body.value.ok === false &&
@@ -513,7 +506,7 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
         return body.value;
       }
       return valid(op,payload,body.value,group || root.ECOPITA_SITE.group)
-        ? body.value : denied();
+        ? body.value : fallback();
     })();
   }
   root.ECOPITA_COMPANY_READ = Object.freeze({mode:mode,load:load});
