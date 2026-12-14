@@ -109,6 +109,10 @@ input[type=text]:focus,input[type=number]:focus{outline:none;border-color:#378AD
 </style>
 <script src="./shared-gas-call.js?v=20260914-read-v1"></script>
 <script src="./shared-screen-latency.js?v=20260930-gap-v1"></script>
+<script src="./s4-screen-command.js"></script>
+<script src="./expense-photo.js"></script>
+<script src="./shared-cloud-call.js"></script>
+<script src="./form-read-wiring.js"></script>
 </head>
 <body>
 
@@ -206,6 +210,13 @@ input[type=text]:focus,input[type=number]:focus{outline:none;border-color:#378AD
 
       <button class="btn-primary" id="submit-btn" onclick="submitExpense()">申請する</button>
       <div id="submit-error" class="error-msg" style="margin-top:8px"></div>
+      <dialog id="expense-duplicate-dialog" aria-labelledby="expense-duplicate-question">
+        <form method="dialog">
+          <p id="expense-duplicate-question">同じ額の経費がもう出ています。別の経費ですか？</p>
+          <button type="submit" value="confirm">別の経費として出す</button>
+          <button type="submit" value="cancel" autofocus>やめる</button>
+        </form>
+      </dialog>
     </div>
   </div>
 
@@ -571,6 +582,13 @@ function updatePreview() {
    API通信（GETリクエスト経由）
    ============================================================ */
 function post(payload) {
+  if (expenseWriteRoute() === 'cloud' && ['expense_lookup','expense_aircon_catalog'].includes(payload.action)) {
+    var fields = payload.action==='expense_lookup' ? ['case_id'] : ['category','maker','all'];
+    var selectors = Object.fromEntries(fields.filter(function(key) { return Object.hasOwn(payload,key); })
+      .map(function(key) { return [key,payload[key]]; }));
+    var read = window.ECOPITA_S4_READ?.read(payload.action,selectors);
+    if (read) return read.then(function(response) { return response.json(); });
+  }
   var data = Object.assign({ sessionToken: sessionToken }, payload);
   return callApi(data);
 }
@@ -586,6 +604,7 @@ function postUpload(payload) {
 }
 
 function warmExpenseAuth() {
+  if (!expenseMayPreupload()) return;
   var now = Date.now();
   if (!sessionToken || (warmExpenseAuth.token === sessionToken && now - warmExpenseAuth.at <= 240000)) return;
   warmExpenseAuth.token = sessionToken;
@@ -1002,6 +1021,9 @@ function onFileChange(id, input) {
   var attachmentContract = selectedContract;
   item.dataUrl = null;
   item.preupload = null;
+  item.receiptId = null;
+  item.cloudPhoto = null;
+  item.retryCloudPhoto = null;
   var reader=new FileReader();
   reader.onload=async function(e) {
     if(bodyItemData[id]!==item || item.fileGeneration!==generation)return;
@@ -1009,7 +1031,7 @@ function onFileChange(id, input) {
     var mime=file.type;
     if(!mime){try{var head=atob(base64.slice(0,5464)),bytes=[];for(var i=0;i<head.length;i++)bytes.push(head.charCodeAt(i));mime=expenseReceiptMimeFromBytes_(bytes);}catch(error){mime='';}}
     if(!mime){showErr('item-error-'+id,'添付できるのは写真か PDF です');input.value='';return;}
-    var compressed = await compressExpensePhoto(file, mime, base64);
+    var compressed = expenseWriteRoute()==='gas' ? await compressExpensePhoto(file, mime, base64) : null;
     if(bodyItemData[id]!==item || item.fileGeneration!==generation || selectedContract!==attachmentContract)return;
     if (compressed) { dataUrl = compressed.url; base64 = compressed.bytes; mime = 'image/jpeg'; }
     item.file=file;item.dataUrl=base64;item.mime=mime;
@@ -1019,7 +1041,9 @@ function onFileChange(id, input) {
     var btn=document.getElementById('file-btn-'+id);btn.textContent='✓ '+file.name;btn.classList.add('has-file');
     document.getElementById('body-file-area-'+id).querySelector('.file-input-wrapper').style.display='none';
     var actions=document.getElementById('file-actions-'+id);actions.style.display='flex';actions.classList.remove('hidden');hideErr('item-error-'+id);
-    if (attachmentContract && selectedContract === attachmentContract) {
+    if (attachmentContract && selectedContract === attachmentContract && expenseWriteRoute()==='cloud') {
+      startExpenseCloudPhoto_(id,item,attachmentContract,generation);
+    } else if (attachmentContract && selectedContract === attachmentContract && expenseMayPreupload()) {
       warmExpenseAuth();
       item.preupload = {
         contract: attachmentContract, generation: generation,
@@ -1031,9 +1055,37 @@ function onFileChange(id, input) {
   reader.readAsDataURL(file);
 }
 
+function startExpenseCloudPhoto_(id,item,contract,generation) {
+  var caseId=String(contract.case_id || buildCaseId()), salesRecordId=String(contract.sales_record_id || '');
+  if (!window.ECOPITA_EXPENSE_PHOTO || window.ECOPITA_FORM_READ_SITE?.siteSlot!=='main' ||
+      window.ECOPITA_SESSION?.groupId!=='main' || !caseId || !salesRecordId) return;
+  var client=window.ECOPITA_EXPENSE_PHOTO.create({baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl,
+    fetch:window.fetch.bind(window),crypto:window.crypto,getSession:function(){return window.ECOPITA_SESSION;}});
+  var state=client.select({caseId:caseId,salesRecordId:salesRecordId,slot:Number(id)-1,
+    label:buildReceiptLabel(Number(id)-1),base64:item.dataUrl,mime:item.mime});
+  item.cloudPhoto=state;
+  function isCurrent() {
+    return bodyItemData[id]===item && item.fileGeneration===generation && item.cloudPhoto===state &&
+      selectedContract===contract && String(contract.case_id || buildCaseId())===caseId &&
+      String(contract.sales_record_id || '')===salesRecordId && window.ECOPITA_SESSION?.staffId===state.staffId &&
+      expenseWriteRoute()==='cloud';
+  }
+  async function check() {
+    if (!isCurrent()) return;
+    var receiptId=await client.advance(state,isCurrent);
+    if (!isCurrent()) return;
+    if (receiptId) { item.receiptId=receiptId; hideErr('item-error-'+id); return; }
+    showErr('item-error-'+id,'確認中...');
+    if (state.ticket && Date.now()<state.until) setTimeout(check,60_000);
+  }
+  item.retryCloudPhoto=check;
+  void check();
+}
+
 function changeFile(id) { document.getElementById('change-input-' + id).click(); }
 function deleteFile(id) {
   bodyItemData[id].fileGeneration=(bodyItemData[id].fileGeneration || 0)+1;
+  bodyItemData[id].receiptId=null; bodyItemData[id].cloudPhoto=null; bodyItemData[id].retryCloudPhoto=null;
   var pdf=document.getElementById('pdf-preview-'+id);pdf.textContent='';pdf.classList.add('hidden');
   bodyItemData[id].file = null; bodyItemData[id].dataUrl = null; bodyItemData[id].mime = null;
   var preview = document.getElementById('preview-' + id);
@@ -1083,7 +1135,122 @@ function validate() {
   }
   return true;
 }
-function submitExpense() {
+var expenseCommand, expensePollStop;
+
+function expenseWriteRoute() {
+  var api = window.ECOPITA_S4_COMMAND, config = window.ECOPITA_S4_SCREENS;
+  if (!api) return config?.expense === 'cloud' ? 'unavailable' : 'gas';
+  return api.mode(config, window.ECOPITA_FORM_READ_SITE, window.ECOPITA_SESSION, 'expense');
+}
+
+function expenseMayPreupload() {
+  try {
+    return expenseWriteRoute() === 'gas' && !window.ECOPITA_S4_COMMAND?.hasPending(window.localStorage,
+      window.ECOPITA_SESSION,'expense');
+  } catch (_) { return false; }
+}
+
+function expenseClient() {
+  if (!expenseCommand) expenseCommand = window.ECOPITA_S4_COMMAND.create({baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl,
+    getSession:function() { return window.ECOPITA_SESSION; }, storage:window.localStorage,
+    fetch:window.fetch.bind(window), crypto:window.crypto, locks:navigator.locks});
+  return expenseCommand;
+}
+
+function expenseDraftIdentity(payload, items) {
+  var identity = { ...payload, body_cost: payload.body_cost || null };
+  if (items !== null) identity.body_cost = { selected:true, items:items.map(function(it) {
+    return { ...expenseBodyPayloadItem(it.data, ''), receiptBase64:it.data.dataUrl, mime:it.data.mime,
+      ...(it.data.receiptId ? {receiptId:it.data.receiptId} : {}) };
+  }) };
+  return identity;
+}
+
+function prepareExpenseSource(identity) {
+  var uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+  if (!uuid.test(identity.sales_record_id || '') || !identity.case_id) return null;
+  var rows = identity.body_cost?.items || [];
+  if (rows.some(function(row) { return !uuid.test(row.receiptId || ''); })) return null;
+  var items = rows.map(function(row) {
+    return {receiptId:row.receiptId,amount:row.amount,units:row.units || []};
+  });
+  var maker = identity.maker_fee;
+  if (!maker?.selected && !items.length) return null;
+  return {expenseSource:{caseId:identity.case_id,salesRecordId:identity.sales_record_id,
+    ...(maker?.selected ? {maker:{name:maker.maker_name,amount:maker.amount}} : {}),...(items.length ? {items:items} : {})}};
+}
+
+function showExpenseCompleted(settled) {
+  var note = document.getElementById('success-payment-note');
+  if (note) {
+    if (settled === false) note.classList.remove('hidden');
+    else note.classList.add('hidden');
+  }
+  document.getElementById('main-form').classList.add('hidden');
+  document.getElementById('success-screen').classList.remove('hidden');
+}
+
+async function submitExpenseCloud(route, payload, items, contract, button) {
+  function confirmDuplicate() {
+    var dialog = document.getElementById('expense-duplicate-dialog');
+    dialog.returnValue = '';
+    return new Promise(function(resolve) {
+      dialog.addEventListener('close',function(){resolve(dialog.returnValue === 'confirm');},{once:true});
+      dialog.showModal();
+    });
+  }
+  function display(result) {
+    if (selectedContract !== contract) return;
+    button.disabled = result.state === 'accepted' || result.state === 'completed';
+    button.textContent = '申請する';
+    if (result.state === 'completed') { showExpenseCompleted(result.settled); return; }
+    if (result.state === 'relogin') { window.ECOPITA_RELOGIN(); return; }
+    document.getElementById('submit-error').textContent = ['denied','blocked'].includes(result.state) ?
+      '送信を受け付けられませんでした。入力内容や権限を確認してください。' :
+      result.state === 'manual' ? '運営に連絡してください。' : result.state === 'terminated' ? '処理は終了しました。' :
+      result.state === 'conflict' ? '入力内容が一致しません。' : result.state === 'retry' ? 'もう一度送ってください。' : '確認中...';
+  }
+  try {
+    if (!['cloud', 'status'].includes(route)) { display({state:'blocked'}); return; }
+    var client = expenseClient();
+    if (route==='cloud' && items) {
+      for (var item of items) {
+        if (!item.data.receiptId && item.data.retryCloudPhoto && !item.data.cloudPhoto?.ticket) await item.data.retryCloudPhoto();
+      }
+    }
+    var identity = expenseDraftIdentity(payload,items);
+    var source = prepareExpenseSource(identity);
+    if (expensePollStop) expensePollStop();
+    var result;
+    if (route === 'status' || await client.hasPending('expense',identity)) {
+      var allowRetry = window.ECOPITA_S4_COMMAND.mode(window.ECOPITA_S4_SCREENS, window.ECOPITA_FORM_READ_SITE,
+        window.ECOPITA_SESSION, 'expense') === 'cloud';
+      result = await client.resumeExpense(identity, allowRetry, source);
+    } else {
+      if (!source || selectedContract !== contract) { display({state:'blocked'}); return; }
+      result = await client.submit({operation:'expense',inputIdentity:identity,payload:source});
+    }
+    while (result.state === 'duplicate_warning') {
+      if (!source || selectedContract !== contract) { display({state:'blocked'}); return; }
+      button.disabled = true;
+      if (!await confirmDuplicate()) {
+        await client.dismissExpenseWarning(identity,result.confirmationRef);
+        button.disabled = false;
+        button.textContent = '申請する';
+        return;
+      }
+      if (selectedContract !== contract) return;
+      result = await client.submit({operation:'expense',inputIdentity:identity,payload:source,confirmationRef:result.confirmationRef});
+    }
+    display(result);
+    if (result.state === 'accepted' || result.state === 'waiting') {
+      expensePollStop = window.ECOPITA_S4_COMMAND.poll({ document:document, report:display,
+        read:function() { return expenseCommand.readStatus('expense', identity); } });
+    }
+  } catch (_) { display({state:'blocked'}); }
+}
+
+async function submitExpense() {
   var btn = document.getElementById('submit-btn');
   if (btn.disabled) return;
   document.getElementById('submit-error').textContent = '';
@@ -1113,6 +1280,20 @@ function submitExpense() {
     maker_fee: makerChecked ? { selected: true, maker_name: document.getElementById('maker-name').value.trim(), amount: Number(document.getElementById('maker-amount').value) || 0 } : null,
     body_cost: null
   };
+
+  var writeRoute = expenseWriteRoute();
+  var items = bodyChecked ? activeItems : null;
+  if (writeRoute !== 'gas') return submitExpenseCloud(writeRoute, payload, items, contract, btn);
+  if (window.ECOPITA_S4_COMMAND && window.ECOPITA_FORM_READ_SITE?.siteSlot === 'main' &&
+      window.ECOPITA_SESSION?.groupId === 'main') {
+    try {
+      var pending = await expenseClient().hasPending('expense',expenseDraftIdentity(payload,items));
+      if (selectedContract !== contract || bodyItemData !== submittedBodyItems) {
+        btn.disabled = false; btn.textContent = '申請する'; return;
+      }
+      if (pending) return submitExpenseCloud('status',payload,items,contract,btn);
+    } catch (_) { return submitExpenseCloud('unavailable',payload,items,contract,btn); }
+  }
 
   // 領収書を先に1枚ずつアップロード
   var uploadPromises = activeItems.map(function(it, idx) {
@@ -1152,13 +1333,7 @@ function submitExpense() {
       btn.disabled = false; btn.textContent = '申請する';
       if (!res.ok) { document.getElementById('submit-error').textContent = res.error; return; }
       expenseClearPendingSubmission_(submittedPayload);
-      var payNote = document.getElementById('success-payment-note');
-      if (payNote) {
-        if (res.settled === false) payNote.classList.remove('hidden');
-        else payNote.classList.add('hidden');
-      }
-      document.getElementById('main-form').classList.add('hidden');
-      document.getElementById('success-screen').classList.remove('hidden');
+      showExpenseCompleted(res.settled);
     })
     .catch(function(e) {
       btn.disabled = false; btn.textContent = '申請する';

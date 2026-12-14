@@ -11,6 +11,7 @@
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-session-read.js"></script>
 <script src="./form-read-wiring.js?v=20261211-cloud-latency-v1"></script>
+<script src="./s4-screen-command.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--green:#2e7d32;--green-dark:#1b5e20;--bg:#f5f7fa;--card:#fff;--text:#1a1a1a;--text-sub:#5f6368;--border:#dce1e8;--radius:14px;--red:#c62828;--orange:#e65100}
@@ -270,6 +271,106 @@ async function doCancel() {
   await sendAction('cancel', {});
 }
 
+var reservationCommand, reservationPollStop, reservationCloudSending = false;
+
+function reservationButtons(disabled) {
+  document.querySelectorAll('.btn').forEach(function(b) { b.disabled = disabled; });
+}
+
+function showReservationCompleted(action, extra, selected) {
+  document.getElementById('step1').classList.add('hidden');
+  document.getElementById('step2').classList.add('hidden');
+  document.getElementById('step_date').classList.add('hidden');
+  document.getElementById('step3').classList.remove('hidden');
+
+  var title = document.getElementById('result_title');
+  var detail = document.getElementById('result_detail');
+  if (action === 'set_date') {
+    title.style.color = 'var(--green)';
+    title.textContent = '✅ 予約日を設定しました';
+    detail.textContent = selected.case_id + ' → ' + extra.reserve_date;
+  } else if (action === 'snooze') {
+    title.style.color = 'var(--orange)';
+    title.textContent = '⏳ 調整中として記録しました';
+    detail.textContent = '2日後にまたお知らせします';
+  } else if (action === 'cancel') {
+    title.style.color = 'var(--red)';
+    title.textContent = '🚫 キャンセルとして記録しました';
+    detail.textContent = selected.case_id;
+  }
+}
+
+async function sendLegacyReservation(payload) {
+  var resp = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify(payload) });
+  var result = await resp.json();
+  if (result.ok && payload.action === 'set_date') fireReserveUpdateAsync(payload);
+  return result;
+}
+
+function reservationClient() {
+  if (!reservationCommand) reservationCommand = window.ECOPITA_S4_COMMAND.create({
+    baseUrl: window.ECOPITA_FORM_READ_SITE.baseUrl,
+    getSession: function() { return window.ECOPITA_SESSION; },
+    storage: window.localStorage, fetch: window.fetch.bind(window), crypto: window.crypto, locks: navigator.locks
+  });
+  return reservationCommand;
+}
+
+function mayHaveMainReservation(commandApi, session) {
+  var storage = window.localStorage;
+  var staffId = String(session?.staffId || '');
+  if (typeof commandApi?.hasPending === 'function' && /^\d{4}$/.test(staffId) && session.groupId === 'main') {
+    return commandApi.hasPending(storage, session, 'reservation');
+  }
+  // Read only the public helper's key format. Older records can lack a draft suffix.
+  for (var i = 0; i < storage.length; i++) {
+    var match = /^ecopita_s4_command_v1:(\d{4}):reservation(?::|$)/.exec(storage.key(i));
+    if (match && (!/^\d{4}$/.test(staffId) || match[1] === staffId)) return true;
+  }
+  return false;
+}
+
+async function sendCloudReservation(action, extra, legacyPayload, config, resumeOnly) {
+  if (reservationCloudSending) return;
+  reservationCloudSending = true;
+  try {
+    var selected = caseData;
+    var payload = Object.assign({case_id: selected.case_id, action: action}, extra);
+    var command = reservationClient();
+    function display(result) {
+      if (caseData !== selected) return;
+      if (result.state === 'completed') {
+        reservationButtons(true);
+        showReservationCompleted(action, extra, selected);
+        return;
+      }
+      reservationButtons(result.state === 'accepted');
+      if (result.state === 'relogin') { window.ECOPITA_RELOGIN(); return; }
+      if (result.state === 'accepted' || result.state === 'waiting') {
+        showError('action_error', '確認中...');
+        return;
+      }
+      showError('action_error', result.state === 'denied' ? '送信を受け付けられませんでした。入力内容や権限を確認してください。' :
+        result.state === 'manual' ? '運営に連絡してください。' : result.state === 'terminated' ? '処理は終了しました。' :
+        result.state === 'rejected' ? '入力を確認してもう一度申請してください' :
+        result.state === 'conflict' ? '入力内容が一致しません。' : result.error || '更新に失敗しました');
+    }
+    if (reservationPollStop) reservationPollStop();
+    var result = resumeOnly ? await command.readStatus('reservation', payload) : await command.submit({ operation: 'reservation', payload: payload,
+      allowLegacy: config?.gasFallback?.reserve === true,
+      legacy: function() { return sendLegacyReservation(legacyPayload); }
+    });
+    display(result);
+    if (result.state === 'accepted' || result.state === 'waiting') {
+      reservationPollStop = window.ECOPITA_S4_COMMAND.poll({
+        read: function() { return command.readStatus('reservation', payload); }, report: display, document: document
+      });
+    }
+  } finally {
+    reservationCloudSending = false;
+  }
+}
+
 async function sendAction(action, extra) {
   var guardCaseId = (caseData && caseData.case_id) || buildCaseId();
   if (gasP1SfGuard('reserve_lookup', guardCaseId, function(message) { showError('action_error', message); })) return;
@@ -279,38 +380,44 @@ async function sendAction(action, extra) {
     action: action
   }, extra);
 
-  document.querySelectorAll('.btn').forEach(function(b) { b.disabled = true; });
+  if (reservationCloudSending) return;
+  reservationButtons(true);
   document.getElementById('action_error').style.display = 'none';
 
   try {
-    var resp = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify(payload) });
-    var r = await resp.json();
+    var config = window.ECOPITA_S4_SCREENS;
+    var commandApi = window.ECOPITA_S4_COMMAND;
+    var route = commandApi?.mode(config, window.ECOPITA_FORM_READ_SITE, window.ECOPITA_SESSION, 'reserve') ??
+      (config?.reserve === 'cloud' ? 'unavailable' : 'gas');
+    var session = window.ECOPITA_SESSION;
+    var scopeIds = [window.ECOPITA_FORM_READ_SITE?.siteSlot, session?.groupId, window.ECOPITA_SITE?.group].filter(Boolean);
+    var couldBeMain = !scopeIds.length || scopeIds.includes('main');
+    if (route === 'gas' && couldBeMain && mayHaveMainReservation(commandApi, session)) {
+      if (!commandApi || window.ECOPITA_FORM_READ_SITE?.siteSlot !== 'main' || session?.groupId !== 'main' ||
+          !session.token || !/^\d{4}$/.test(String(session.staffId)) || scopeIds.some(function(id) { return id !== 'main'; })) {
+        showError('action_error', '予約の処理状況を確認できません。ページを読み込み直してください。');
+        reservationButtons(false);
+        return;
+      }
+      var draft = Object.assign({case_id: caseData.case_id, action: action}, extra);
+      if (await reservationClient().hasPending('reservation',draft)) {
+        if (caseData.case_id === draft.case_id) await sendCloudReservation(action, extra, payload, config, true);
+        return;
+      }
+      if (caseData.case_id !== draft.case_id) return;
+    }
+    if (config?.reserve && config.reserve !== 'gas' && route !== 'gas') {
+      if (route !== 'cloud') throw new Error('command_configuration');
+      await sendCloudReservation(action, extra, payload, config);
+      return;
+    }
+    var r = await sendLegacyReservation(payload);
     if (!r.ok) {
       showError('action_error', r.error || '更新に失敗しました');
       document.querySelectorAll('.btn').forEach(function(b) { b.disabled = false; });
       return;
     }
-    if (action === 'set_date') fireReserveUpdateAsync(payload);
-    document.getElementById('step1').classList.add('hidden');
-    document.getElementById('step2').classList.add('hidden');
-    document.getElementById('step_date').classList.add('hidden');
-    document.getElementById('step3').classList.remove('hidden');
-
-    var title = document.getElementById('result_title');
-    var detail = document.getElementById('result_detail');
-    if (action === 'set_date') {
-      title.style.color = 'var(--green)';
-      title.textContent = '✅ 予約日を設定しました';
-      detail.textContent = caseData.case_id + ' → ' + extra.reserve_date;
-    } else if (action === 'snooze') {
-      title.style.color = 'var(--orange)';
-      title.textContent = '⏳ 調整中として記録しました';
-      detail.textContent = '2日後にまたお知らせします';
-    } else if (action === 'cancel') {
-      title.style.color = 'var(--red)';
-      title.textContent = '🚫 キャンセルとして記録しました';
-      detail.textContent = caseData.case_id;
-    }
+    showReservationCompleted(action, extra, caseData);
   } catch(e) {
     showError('action_error', '通信エラーが発生しました');
     document.querySelectorAll('.btn').forEach(function(b) { b.disabled = false; });
