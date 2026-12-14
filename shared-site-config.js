@@ -163,7 +163,7 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
 (function(root) {
   'use strict';
   var modes = {
-    site_2: {portal:'shadow', receipt_lookup:'shadow', cases:'shadow', reward:'primary', company_dashboard:'off', contract_list:'shadow'},
+    site_2: {portal:'shadow', receipt_lookup:'shadow', cases:'shadow', reward:'off', company_dashboard:'off', contract_list:'shadow'},
     site_3: {portal:'off', receipt_lookup:'off', cases:'off', reward:'off', company_dashboard:'off', contract_list:'off'}
   };
   var groups = {crown:'site_2', kusou:'site_3'};
