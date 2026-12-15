@@ -56,8 +56,8 @@
     },
     {
       "path": "dashboard-group-analytics.js",
-      "size": 25894,
-      "sha256": "4c4fc0c3d1dc4711a49446e326af91ad4af3b4eada6f180e29f517ac134e1132"
+      "size": 25948,
+      "sha256": "19a9c2d0883f95e6a3c8ffe3e42fae550bee8e01469ccbd39f77080e7348783b"
     },
     {
       "path": "docs.html",
@@ -263,9 +263,9 @@
     },
     {
       "path": "dashboard-group-analytics.js",
-      "source_commit": "920db4e6babd70e448101e21e431d9b128b196bd",
-      "source_sha256": "4c4fc0c3d1dc4711a49446e326af91ad4af3b4eada6f180e29f517ac134e1132",
-      "sha256": "4c4fc0c3d1dc4711a49446e326af91ad4af3b4eada6f180e29f517ac134e1132"
+      "source_commit": "de6a02272a89b5cd7b7cdd8ee37a53713c6a6de1",
+      "source_sha256": "19a9c2d0883f95e6a3c8ffe3e42fae550bee8e01469ccbd39f77080e7348783b",
+      "sha256": "19a9c2d0883f95e6a3c8ffe3e42fae550bee8e01469ccbd39f77080e7348783b"
     },
     {
       "path": "document-command.mjs",
