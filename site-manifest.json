@@ -51,8 +51,8 @@
     },
     {
       "path": "dashboard-analytics.js",
-      "size": 47090,
-      "sha256": "acaf24763559214fa2f44eeaaab3cfd5ada9ff8974eeebd3efe9fd7ff228db2f"
+      "size": 47642,
+      "sha256": "8d6a68ace9ea05da4986c68fe03f9c4b34cea744c265c6e0813677e84b80a79c"
     },
     {
       "path": "dashboard-group-analytics.js",
@@ -257,9 +257,9 @@
     },
     {
       "path": "dashboard-analytics.js",
-      "source_commit": "b7ce6a0e2fc04997e3b9cce1d6968fbd0111cf4a",
-      "source_sha256": "acaf24763559214fa2f44eeaaab3cfd5ada9ff8974eeebd3efe9fd7ff228db2f",
-      "sha256": "acaf24763559214fa2f44eeaaab3cfd5ada9ff8974eeebd3efe9fd7ff228db2f"
+      "source_commit": "51a5cf1e4dbca9a816b69dcd1e6b1f4bd36bcf9a",
+      "source_sha256": "8d6a68ace9ea05da4986c68fe03f9c4b34cea744c265c6e0813677e84b80a79c",
+      "sha256": "8d6a68ace9ea05da4986c68fe03f9c4b34cea744c265c6e0813677e84b80a79c"
     },
     {
       "path": "dashboard-group-analytics.js",

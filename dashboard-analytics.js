@@ -111,7 +111,14 @@
   }
   function status(text, error) { el('analyticsStatus').textContent = text; el('analyticsStatus').classList.toggle('error', !!error); }
   function requestGraph(range) { return callApi_({ action: 'company_dashboard_graph', token: SESSION ? SESSION.token : '', period_type: A.period, start_date: range.start, end_date: range.end, metrics: graphMetrics.slice(), groups: [{ type: 'all' }], ua: navigator.userAgent || '' }); }
-  function requestTotals(range) { return callApi_({ action: 'company_dashboard', token: SESSION ? SESSION.token : '', period_type: 'day', start_date: range.start, end_date: range.end, group: 'all', ua: navigator.userAgent || '' }); }
+  function requestTotals(range, version) {
+    var payload = { action: 'company_dashboard', token: SESSION ? SESSION.token : '', period_type: 'day', start_date: range.start, end_date: range.end, group: 'all', ua: navigator.userAgent || '' };
+    var current = function () { return version === A.version && (SESSION ? SESSION.token : '') === payload.token; };
+    var legacy = function () { return current() ? callApi_(payload) : null; };
+    var days = (Date.parse(range.end) - Date.parse(range.start)) / 86400000;
+    var f5 = window.ECOPITA_COMPANY_DASHBOARD;
+    return typeof f5?.load === 'function' && days >= 0 && days <= 365 ? f5.load(payload, legacy, current) : legacy();
+  }
   function assertResponse(res) { if (!res || !res.ok) throw new Error(res && (res.error || res.reason) || 'データを取得できませんでした。'); return res; }
   async function load() {
     var version = ++A.version, range = Object.assign({}, A.range);
@@ -120,10 +127,20 @@
     var month = C.comparisonRange(range, 'month'), year = C.comparisonRange(range, 'year');
     var sameDashboardRange = range.start === A.dashboardRange.start && range.end === A.dashboardRange.end;
     A.previous = { month: { range: month, response: null, kpi: null }, year: { range: year, response: null, kpi: null } };
-    var sourcePromise = sameDashboardRange ? Promise.resolve(A.dashboard) : requestTotals(range);
+    var sourcePromise = sameDashboardRange ? Promise.resolve(A.dashboard) : requestTotals(range, version);
     // Daily rounding can differ from the period total. Compare authoritative
     // period totals and show the current charts while comparisons load.
-    var comparisonsPromise = Promise.allSettled([requestGraph(month), requestGraph(year), requestTotals(month), requestTotals(year)]);
+    function observe(kind, field, promise) {
+      return Promise.resolve(promise).then(function (result) {
+        if (version !== A.version || !result?.ok || (field === 'kpi' && result.mode === 'group')) return;
+        A.previous[kind][field] = field === 'kpi' ? result.kpi : result;
+        if (A.graph) { renderSummary(); renderTrends(); }
+      });
+    }
+    var comparisonsPromise = Promise.allSettled([
+      observe('month', 'response', requestGraph(month)), observe('year', 'response', requestGraph(year)),
+      observe('month', 'kpi', requestTotals(month, version)), observe('year', 'kpi', requestTotals(year, version))
+    ]);
     var results = await Promise.allSettled([requestGraph(range), sourcePromise]);
     if (version !== A.version) return;
     if (results[0].status === 'rejected' || !results[0].value || !results[0].value.ok) { status('推移を取得できませんでした。「グラフを更新」で再取得できます。', true); return; }
@@ -133,13 +150,8 @@
     status(range.start + ' 〜 ' + range.end + ' / 会社全体。前月・前年の比較を読み込み中…');
     renderSummary(); renderTrends(); renderBars(); drawWaterfall();
     el('analyticsFormulaNote').textContent = '取得元：会社収益の集計と案件一覧。' + (A.graph.notes && A.graph.notes.keihi_allocation ? '取得した経費・手残りには売上金額比の按分が含まれます。' : '会社全体の経費・手残りは元の集計値を使います。');
-    var comparisons = await comparisonsPromise;
+    await comparisonsPromise;
     if (version !== A.version) return;
-    ['month', 'year'].forEach(function (kind, i) {
-      var graph = comparisons[i], totals = comparisons[i + 2];
-      A.previous[kind].response = graph.status === 'fulfilled' && graph.value && graph.value.ok ? graph.value : null;
-      A.previous[kind].kpi = totals.status === 'fulfilled' && totals.value && totals.value.ok && totals.value.mode !== 'group' ? totals.value.kpi : null;
-    });
     var missing = !A.source || !A.previous.month.response || !A.previous.year.response || !A.previous.month.kpi || !A.previous.year.kpi;
     status(range.start + ' 〜 ' + range.end + ' / 会社全体' + (missing ? '。一部の比較・内訳を取得できませんでした。未取得の値は空欄で表示します。' : '。点・棒から明細を開けます。'), missing);
     el('analyticsExport').disabled = false;
