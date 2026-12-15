@@ -67,13 +67,13 @@
     var result=await loading;
     if(!active())return options.blocked('session_invalid');
     if(ready(result))return result.body.value;
+    // The three screen reads can retry through their own authenticated legacy entry.
+    if(op!=='contract_list')return options.legacy();
     if(result.status===401||result.status===403||result.status>=500)return options.legacy();
     if(op==='contract_list'&&result.status===400&&result.body?.contract===contract&&
         result.body.state==='blocked'&&result.body.reason==='input_invalid')return options.legacy();
     if(result.status===409)return options.blocked('write_visibility_hold');
-    // contract_list only: every other non-ready answer goes to GAS, which authorizes again.
-    if(op==='contract_list')return options.legacy();
-    return options.blocked('forbidden_scope');
+    return options.legacy();
   }
   root.ECOPITA_MAIN_SCREEN_F5=Object.freeze({load:load});
 })(window);
