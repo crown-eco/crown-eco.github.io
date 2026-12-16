@@ -126,8 +126,8 @@
     },
     {
       "path": "portal.html",
-      "size": 64284,
-      "sha256": "4a8be4817838cf5faf66a61f28dbdcd2d28ee7d2e337ddeaa276932bab9a5d5c"
+      "size": 65557,
+      "sha256": "357c09b72b178a7f220ff4bea95bbba837a70ea621e953184105a8d8bf1de4a4"
     },
     {
       "path": "privacy.html",
@@ -317,9 +317,9 @@
     },
     {
       "path": "portal.html",
-      "source_commit": "4d9b82fd3924965f572ffabc7349a065935080bb",
+      "source_commit": "546a1443e5dbccf71d0d2a4a9f731d69e2cb11b0",
       "source_sha256": "4a8be4817838cf5faf66a61f28dbdcd2d28ee7d2e337ddeaa276932bab9a5d5c",
-      "sha256": "4a8be4817838cf5faf66a61f28dbdcd2d28ee7d2e337ddeaa276932bab9a5d5c"
+      "sha256": "357c09b72b178a7f220ff4bea95bbba837a70ea621e953184105a8d8bf1de4a4"
     },
     {
       "path": "receipt.html",

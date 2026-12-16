@@ -117,10 +117,10 @@ tbody tr:hover { background: rgba(79,140,255,.04); }
 .ag-val-sm{font-family:'JetBrains Mono',monospace;font-size:18px;font-weight:500;white-space:nowrap;}
 .ag-unit{font-size:13px;color:var(--text2);font-family:'Noto Sans JP',sans-serif;margin-left:2px;}
 .ag-val-sm.positive{color:var(--green);}
-.ag-val-sm.negative{color:var(--red);}
+.ag-val-sm.negative{color:var(--red);}  .ag-expense-pair{display:grid;grid-column:span 2;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0;}
 #allGrid{display:grid;grid-template-columns:repeat(6,minmax(140px,1fr));gap:12px;padding:0 24px 24px;}
 @media(max-width:640px){
-  #allGrid{grid-template-columns:repeat(3,minmax(0,1fr));padding:0 12px 16px;gap:8px;}
+  #allGrid{grid-template-columns:repeat(3,minmax(0,1fr));padding:0 12px 16px;gap:8px;} .ag-expense-pair{gap:8px;}
   .ag-card{padding:12px 10px;}
   .ag-val-lg{font-size:20px;}
   .ag-val-sm{font-size:14px;}
@@ -546,7 +546,7 @@ var PortalGroupDirect = (function() {
         var response = await fetch(PORTAL_SHADOW_URL, {
           method:'POST', mode:'cors', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
           signal:controller.signal, headers:{'content-type':'application/json'},
-          body:JSON.stringify({mode:'direct_group', ticket:carrier.ticket, context:carrier.context})
+          body:JSON.stringify({mode:'direct_group', ticket:carrier.ticket, context:carrier.context, expense_body_version:1})
         });
         if (!response.ok) throw Error('direct_unavailable');
         return response.json();
@@ -593,6 +593,8 @@ async function fetchData(retryCount, revokedRetried){
   setUpdateBusy_(true);var ae=document.getElementById('authError');if(ae)ae.style.display='none';
   if(request.cached){STATE.data=request.cached.json;var requestedView=STATE.viewAs,requestedPreview=STATE.previewAs;render(request.cached.json,request);STATE.viewAs=requestedView;STATE.previewAs=requestedPreview;displayStatus_(displayStamp_(request.cached.ts)+'・更新中');}else displayStatus_('最新データを取得中…');
   var params='?mode=json&token='+encodeURIComponent(request.token)+PortalDirect.params();
+  var wantsCompanyExpense=!!request.companyGroup||window.ECOPITA_SITE.group!=='main';
+  if(wantsCompanyExpense)params+='&expense_body_version=1';
   if(PortalGroupDirect.eligible(request))params+='&portal_direct_group_v=1';
   if(request.companyGroup)params+='&portalSite=main&siteGroup='+encodeURIComponent(request.companyGroup);
   else if(window.ECOPITA_SITE.group!=='main')params+='&siteGroup='+encodeURIComponent(window.ECOPITA_SITE.group);
@@ -622,7 +624,10 @@ async function fetchData(retryCount, revokedRetried){
       displayStatus_('表示する対象のアクセス権限を確認できませんでした。');
       return null;
     }
-    var json=await window.ECOPITA_COMPANY_READ.load('portal',request.companyGroup,request.token,{from:request.from,to:request.to,view_as:request.viewAs,preview_as:request.previewAs},function(){return displayCurrent_(request);},function(){return f5Eligible?window.ECOPITA_MAIN_SCREEN_F5.load({
+    var companyReadPayload={from:request.from,to:request.to,view_as:request.viewAs,preview_as:request.previewAs};
+    var companyReadCurrent=function(){return displayCurrent_(request);};
+    var wantsF5Expense=wantsCompanyExpense&&window.ECOPITA_COMPANY_READ.mode('portal',request.companyGroup)==='primary';
+    var existingPortalRead=function(){return f5Eligible?window.ECOPITA_MAIN_SCREEN_F5.load({
       operation:'portal',config:f5Config,token:request.token,
       payload:{from:request.from,to:request.to,view_as:request.viewAs,preview_as:request.previewAs},
       isCurrent:function(){return displayCurrent_(request);},currentToken:function(){return displaySession_()?.token;},
@@ -632,7 +637,14 @@ async function fetchData(retryCount, revokedRetried){
       comparisonFields:['staff_name','is_admin','viewableMembers','selectedStaffId','summary','global_summary','rows',
         'payment_summary','preview_as','preview_viewers','groups'],
       legacy:legacy,blocked:blocked
-    }):legacy();});
+    }):legacy();};
+    var json=await window.ECOPITA_COMPANY_READ.load('portal',request.companyGroup,request.token,
+      wantsF5Expense?Object.assign({},companyReadPayload,{expense_body_version:1}):companyReadPayload,
+      companyReadCurrent,existingPortalRead);
+    if(wantsF5Expense&&json?.companyReadBlocked&&companyReadCurrent()){
+      json=await window.ECOPITA_COMPANY_READ.load('portal',request.companyGroup,request.token,
+        companyReadPayload,companyReadCurrent,existingPortalRead);
+    }
     if(f5Blocked||!displayCurrent_(request))return;
     if(!usedLegacy)timing.path='cloud';
     if(json?.companyReadBlocked){
@@ -787,9 +799,15 @@ function render(json, period) {
     if (r.empty) return '<div class="ag-card" style="background:transparent;border-color:transparent;"></div>';
     return '<div class="ag-card"><div class="ag-label">' + r.label + '</div><div class="ag-val-sm ' + r.cls + '">' + fmtYen(r.value) + '</div></div>';
   }).join('');
+  if(companyView)allHtml+='<div class="ag-expense-pair">';
   allHtml += '<div class="ag-card"><div class="ag-label">未入金</div><div class="ag-val-sm" style="color:var(--red);">' + fmtYen(ps.total) + '</div>'
     + '<div style="font-size:11px;color:var(--text2);margin-top:6px;">うち期限超過</div>'
     + '<div style="font-size:14px;font-weight:500;font-family:\'JetBrains Mono\',monospace;color:var(--red);">' + fmtYen(ps.overdue_total || 0) + '</div></div>';
+  if(companyView){
+    var expenseAmount=json.expense_body_total_yen;
+    var expenseText=Number.isSafeInteger(expenseAmount)?fmtYen(expenseAmount):'未取得';
+    allHtml+='<div class="ag-card"><div class="ag-label">経費・本体代</div><div class="ag-val-sm">'+expenseText+'</div></div></div>';
+  }
   document.getElementById('allGrid').innerHTML = allHtml;
 
   var staffSection = document.getElementById('staffSection');
