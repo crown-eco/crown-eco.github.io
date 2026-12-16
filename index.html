@@ -2288,7 +2288,12 @@ function nextStep() {
   }
 
   if (currentStep === 8) {
-    if (gasP1SfGuard('lookup', buildIndexCaseId(), function(message) { alert(message); })) return;
+    let caseCheckMessage = '';
+    if (gasP1SfGuard('lookup', buildIndexCaseId(), function(message) { caseCheckMessage = message; })) {
+      if (caseCheckMessage === GAS_P1_SF_HONEST_MESSAGE) orderRecheckThenSubmit_();
+      else alert(caseCheckMessage);
+      return;
+    }
     doSubmit();
     return;
   }
@@ -2366,6 +2371,34 @@ function orderCardPayJump_(payload) {
   return true;
 }
 // END CARD_PAY_ORDER_JUMP
+
+// 案件番号の照会が時間切れで終わった画面は、送信を押したときに照会をやり直し、確認できたらそのまま送る。
+// 照会の答えは番号の確認だけに使い、入力済みの内容は書き換えない。
+let orderRecheckBusy_ = false;
+async function orderRecheckThenSubmit_() {
+  if (orderRecheckBusy_) return;
+  const caseId = buildIndexCaseId();
+  const token = window.ECOPITA_SESSION ? window.ECOPITA_SESSION.token : '';
+  const next = document.getElementById('btnNext'), back = document.getElementById('btnBack');
+  let message = '';
+  orderRecheckBusy_ = true;
+  next.disabled = true; back.disabled = true; next.textContent = '案件番号を確認中...';
+  try {
+    const r = await gasCall({ form_type: 'lookup', case_id: caseId, p1_sf: 'p1_sf_v1' }, { mode: 'lookup', url: GAS_API_URL });
+    if (r && r.code === 'busy_caseid_check') message = '案件番号の確認に時間がかかっています。入力内容は残っています。1分ほど待ってから、もう一度「上記に同意して送信」を押してください';
+    else if (r && r.case_id_valid === false) message = CASE_ID_INVALID_MESSAGE;
+  } catch (e) {
+    message = gasCallErrorMessage(e);
+  } finally {
+    orderRecheckBusy_ = false;
+    next.disabled = false; back.disabled = false;
+    if (currentStep === 8) next.textContent = '上記に同意して送信';
+  }
+  if (message) { alert(message); return; }
+  // 待つ間に案件番号・ログイン・画面の段が変わっていたら送らない。
+  if (currentStep !== 8 || buildIndexCaseId() !== caseId || (window.ECOPITA_SESSION ? window.ECOPITA_SESSION.token : '') !== token) return;
+  doSubmit();
+}
 
 async function doSubmit() {
   if (!consentCanSubmit_()) { consentGateVisible_(true); return; }
