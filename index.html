@@ -2499,7 +2499,8 @@ async function doSubmit() {
     orderSession_?.groupId === orderGroup_ && ['shadow','primary'].includes(orderCommand_.mode);
   if ((orderGroup_ === 'main' || companyOrder_) && orderCommand_ && orderCommand_.enabled === true && orderCommand_.mode !== 'off' &&
       orderSession_ && orderSession_.role === 'member' && typeof orderSession_.token === 'string' && orderSession_.token &&
-      !/^RM-/.test(payload.case_id || '') && typeof payload.contract_id === 'string' &&
+      (!/^RM-/.test(payload.case_id || '') || (orderGroup_ === 'main' || ['site_2','site_3'].includes(orderCommand_.siteSlot)) &&
+        /^RM-[0-9]{1,37}$/.test(payload.case_id || '')) && typeof payload.contract_id === 'string' &&
       payload.contract_id.length === 18 && /^AC-[0-9]{6}-[0-9]{4}-[0-9A-Z]{3}$/.test(payload.contract_id)) {
     var orderDispatchStarted_ = false;
     const orderUnconfirmed_ = '受付を確認できませんでした。再送せず管理者へ連絡してください';
