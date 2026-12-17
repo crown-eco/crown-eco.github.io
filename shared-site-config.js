@@ -510,4 +510,4 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
   }
   root.ECOPITA_COMPANY_READ = Object.freeze({mode:mode,load:load});
 })(window);
-window.ECOPITA_DOCUMENT_COMMAND = JSON.parse("{\"enabled\":true,\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"quote\":true,\"receipt\":true}");
+window.ECOPITA_DOCUMENT_COMMAND = JSON.parse("{\"enabled\":true,\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"quote\":false,\"receipt\":false}");
