@@ -1803,9 +1803,13 @@ function addCcEmail(val) {
   area.appendChild(div);
 }
 
+function stripInvisibleOrderEmailChars(value) {
+  return value.replace(/[\s\u200B\u200C\u200D\u2060\uFEFF]/g, '');
+}
+
 function getCcEmails() {
   return Array.from(document.querySelectorAll('.cc-email-input'))
-    .map(el => el.value.trim()).filter(v => v && v.includes('@'));
+    .map(el => stripInvisibleOrderEmailChars(el.value).trim()).filter(v => v && v.includes('@'));
 }
 
 function addCustomItem() {
@@ -2014,7 +2018,7 @@ function validateStep(step) {
     if (!document.getElementById('c_name').value.trim()) { setFieldError('f_name', 'お名前を入力してください'); ok = false; }
     if (!document.getElementById('c_kana').value.trim()) { setFieldError('f_kana', 'ふりがなを入力してください'); ok = false; }
     if (!document.getElementById('c_tel').value.trim()) { setFieldError('f_tel', '電話番号を入力してください'); ok = false; }
-    const email = document.getElementById('c_email').value.trim();
+    const email = stripInvisibleOrderEmailChars(document.getElementById('c_email').value).trim();
     if (!email || !email.includes('@')) { setFieldError('f_email', '正しいメールアドレスを入力してください'); ok = false; }
     if (!document.getElementById('c_zip').value.trim()) { setFieldError('f_zip', '郵便番号を入力してください'); ok = false; }
     if (!document.getElementById('c_address').value.trim()) { setFieldError('f_address', '住所を入力してください'); ok = false; }
@@ -2106,7 +2110,7 @@ function getFormData() {
     contact_name: custType === '法人・団体' ? document.getElementById('c_name').value : '',
     contact_kana: custType === '法人・団体' ? document.getElementById('c_kana').value : '',
     tel: document.getElementById('c_tel').value,
-    email: document.getElementById('c_email').value,
+    email: stripInvisibleOrderEmailChars(document.getElementById('c_email').value),
     cc_emails: getCcEmails(),
     zip: document.getElementById('c_zip').value,
     address: document.getElementById('c_address').value,

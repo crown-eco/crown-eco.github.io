@@ -38,8 +38,12 @@
   if (window.__ecopitaEmailCheckLoaded) return;
   window.__ecopitaEmailCheckLoaded = true;
 
+  function stripInvisibleEmailChars(value) {
+    return String(value == null ? '' : value).replace(/[\s\u200B\u200C\u200D\u2060\uFEFF]/g, '');
+  }
+
   function cleanInputEmailValue(value) {
-    return String(value == null ? '' : value)
+    return stripInvisibleEmailChars(value)
       .replace(/^\s*mailto:/i, '')
       .replace(/[<>"']/g, '')
       .replace(/\s+/g, '')
@@ -429,6 +433,12 @@
   }
 
   function attach() {
+    document.addEventListener('input', function(e) {
+      var input = e.target;
+      if (e.isComposing || !input || input.type !== 'email') return;
+      var cleaned = stripInvisibleEmailChars(input.value);
+      if (cleaned !== input.value) input.value = cleaned;
+    }, true);
     document.addEventListener('focusout', onEvent, true);
     document.addEventListener('change', onEvent, true);
   }
