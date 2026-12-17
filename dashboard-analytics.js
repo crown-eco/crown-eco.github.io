@@ -122,11 +122,38 @@
   function assertResponse(res) { if (!res || !res.ok) throw new Error(res && (res.error || res.reason) || 'データを取得できませんでした。'); return res; }
   async function load() {
     var version = ++A.version, range = Object.assign({}, A.range);
-    A.graph = null; A.previous = {}; A.barRows = []; A.barRequest = (A.barRequest || 0) + 1;
+    A.graph = null; A.cloudBars = null; A.previous = {}; A.barRows = []; A.barRequest = (A.barRequest || 0) + 1;
     el('analyticsResults').hidden = true; el('analyticsExport').disabled = true; status('会社全体の推移と比較を読み込み中…');
     var month = C.comparisonRange(range, 'month'), year = C.comparisonRange(range, 'year');
     var sameDashboardRange = range.start === A.dashboardRange.start && range.end === A.dashboardRange.end;
     A.previous = { month: { range: month, response: null, kpi: null }, year: { range: year, response: null, kpi: null } };
+    var flag = window.ECOPITA_COMPANY_DASHBOARD_GRAPH_MODE;
+    var f5 = window.ECOPITA_COMPANY_DASHBOARD, graphCurrent = function () { return version === A.version; };
+    var bundleRequest = {groups:[{type:'all'}],metrics:graphMetrics.slice(),windows:Object.fromEntries(
+      [['current',range],['month',month],['year',year]].map(function (pair) {
+        return [pair[0],{type:A.period,from:pair[1].start,to:pair[1].end}];
+      }))};
+    var cloudGraph = ['shadow','primary'].includes(flag) && typeof f5?.loadGraph === 'function' ?
+      f5.loadGraph(bundleRequest,graphCurrent) : null;
+    if (flag==='primary' && cloudGraph) {
+      var bundled = await cloudGraph;
+      if (!graphCurrent()) return;
+      if (bundled) {
+        A.graph = bundled.periods.current;
+        A.cloudBars = bundled.bars;
+        A.source = bundled.current_dashboard;
+        ['month','year'].forEach(function (kind) {
+          A.previous[kind].response = bundled.periods[kind];
+          A.previous[kind].kpi = bundled.totals[kind];
+        });
+        el('analyticsResults').hidden = false;
+        el('analyticsExport').disabled = false;
+        status(range.start + ' 〜 ' + range.end + ' / 会社全体。点・棒から明細を開けます。');
+        el('analyticsFormulaNote').textContent = '取得元：会社収益の集計と案件一覧。会社全体の経費・手残りは元の集計値を使います。';
+        renderSummary(); renderTrends(); renderBars(); drawWaterfall();
+        return;
+      }
+    }
     var sourcePromise = sameDashboardRange ? Promise.resolve(A.dashboard) : requestTotals(range, version);
     // Daily rounding can differ from the period total. Compare authoritative
     // period totals and show the current charts while comparisons load.
@@ -152,6 +179,23 @@
     el('analyticsFormulaNote').textContent = '取得元：会社収益の集計と案件一覧。' + (A.graph.notes && A.graph.notes.keihi_allocation ? '取得した経費・手残りには売上金額比の按分が含まれます。' : '会社全体の経費・手残りは元の集計値を使います。');
     await comparisonsPromise;
     if (version !== A.version) return;
+    if (flag==='shadow' && cloudGraph) void cloudGraph.then(function (bundled) {
+      if (!bundled || !graphCurrent() || !A.graph || !A.previous.month.response || !A.previous.year.response) return;
+      function canonical(value) {
+        if (Array.isArray(value)) return value.map(canonical);
+        if (value && typeof value==='object') return Object.fromEntries(Object.keys(value).sort().map(function (key) {
+          return [key,canonical(value[key])];
+        }));
+        return value;
+      }
+      var legacy = {current:A.graph,month:A.previous.month.response,year:A.previous.year.response};
+      var fields = ['labels','series','notes','kameikin_included'].filter(function (field) {
+        return Object.keys(legacy).some(function (key) {
+          return JSON.stringify(canonical(legacy[key][field]))!==JSON.stringify(canonical(bundled.periods[key][field]));
+        });
+      });
+      return f5.loadGraph(null,graphCurrent,fields);
+    }).catch(function () {});
     var missing = !A.source || !A.previous.month.response || !A.previous.year.response || !A.previous.month.kpi || !A.previous.year.kpi;
     status(range.start + ' 〜 ' + range.end + ' / 会社全体' + (missing ? '。一部の比較・内訳を取得できませんでした。未取得の値は空欄で表示します。' : '。点・棒から明細を開けます。'), missing);
     el('analyticsExport').disabled = false;
@@ -230,6 +274,14 @@
     if (A.barMetric === 'income') return C.income(row);
     return C.number(row[A.barMetric]);
   }
+  function usableCloudBars(axis, ids) {
+    if (window.ECOPITA_COMPANY_DASHBOARD_BARS_MODE !== 'primary') return null;
+    var rows = A.cloudBars && A.cloudBars[axis], fields = ['uriage_amount','koukoku_rieki','royalty','card_fee_profit'];
+    return Array.isArray(rows) && rows.length === ids.length && rows.every(function (row, i) {
+      return row && row.id === ids[i] && Object.keys(row).length === 5 &&
+        fields.every(function (field) { return Number.isFinite(row[field]); });
+    }) ? rows : null;
+  }
   async function renderBars() {
     var version = A.version, request = A.barRequest = (A.barRequest || 0) + 1;
     A.barRows = [];
@@ -248,27 +300,33 @@
       var ids = (A.axis === 'pref' ? options.prefs || cross.prefectures || [] : options.companies || cross.companies || []).map(function (row) { return typeof row === 'string' ? row : row.id; }).filter(Boolean);
       if (A.axis === 'company') el('analyticsBarScope').textContent = '対象 ' + ids.length + '社';
       if (!ids.length) { el('analyticsBars').innerHTML = '<p class="case-empty">比較対象がありません。</p>'; el('analyticsBarTable').innerHTML = ''; return; }
-      el('analyticsBars').innerHTML = '<p class="case-empty">比較する数字を読み込み中…</p>'; el('analyticsBarTable').innerHTML = '';
-      try {
-        // Prefer explicit group IDs; accept a label only when it identifies one requested group.
-        var requestedMetrics = A.barMetric === 'income' ? ['koukoku_rieki', 'royalty', 'card_fee_profit'] : [A.barMetric];
-        var res = assertResponse(await callApi_({ action: 'company_dashboard_graph', token: SESSION ? SESSION.token : '', period_type: A.period, start_date: A.range.start, end_date: A.range.end, metrics: requestedMetrics, groups: [{ type: A.axis, ids: ids }], ua: navigator.userAgent || '' }));
-        if (version !== A.version || request !== A.barRequest) return;
-        var groups = {};
-        (res.series || []).forEach(function (series) {
-          var groupId = series.group_id != null ? series.group_id : series.group && series.group.id != null ? series.group.id : series.id;
-          if (groupId == null && ids.length === 1) groupId = ids[0];
-          if (groupId == null && series.label) groupId = ids.find(function (id) { var escapedId = String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp('(^|[ /:・｜])' + escapedId + '($|[ /:・｜])').test(series.label); });
-          if (groupId == null) return;
-          groupId = String(groupId); if (!groups[groupId]) groups[groupId] = { id: groupId, name: series.group_label || series.group_name || groupId, metrics: {} };
-          groups[groupId].metrics[series.metric] = C.sum(series.data || []);
-        });
-        A.barRows = Object.keys(groups).map(function (id) { var row = groups[id]; return { id: id, name: row.name, value: A.barMetric === 'income' ? C.income(row.metrics) : C.number(row.metrics[A.barMetric]) }; });
-        if (A.barMetric === 'income' && res.notes && res.notes.royalty_direct) el('analyticsBarNote').textContent += ' ロイヤリティは売上管理からの集計値です。';
-        if (!A.barRows.length) el('analyticsBarNote').textContent += ' 比較対象ごとの数値を確認できませんでした。';
-      } catch (error) {
-        if (version === A.version && request === A.barRequest) { el('analyticsBars').innerHTML = '<p class="case-empty">この内訳を取得できませんでした。比較する数字を切り替えると再取得します。</p>'; }
-        return;
+      var cloudBars = usableCloudBars(A.axis, ids);
+      if (cloudBars) {
+        A.barRows = cloudBars.map(function (row) { return { id: row.id, name: row.id, value: barValue(row) }; });
+        if (A.barMetric === 'income') el('analyticsBarNote').textContent += ' ロイヤリティは売上管理からの集計値です。';
+      } else {
+        el('analyticsBars').innerHTML = '<p class="case-empty">比較する数字を読み込み中…</p>'; el('analyticsBarTable').innerHTML = '';
+        try {
+          // Prefer explicit group IDs; accept a label only when it identifies one requested group.
+          var requestedMetrics = A.barMetric === 'income' ? ['koukoku_rieki', 'royalty', 'card_fee_profit'] : [A.barMetric];
+          var res = assertResponse(await callApi_({ action: 'company_dashboard_graph', token: SESSION ? SESSION.token : '', period_type: A.period, start_date: A.range.start, end_date: A.range.end, metrics: requestedMetrics, groups: [{ type: A.axis, ids: ids }], ua: navigator.userAgent || '' }));
+          if (version !== A.version || request !== A.barRequest) return;
+          var groups = {};
+          (res.series || []).forEach(function (series) {
+            var groupId = series.group_id != null ? series.group_id : series.group && series.group.id != null ? series.group.id : series.id;
+            if (groupId == null && ids.length === 1) groupId = ids[0];
+            if (groupId == null && series.label) groupId = ids.find(function (id) { var escapedId = String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp('(^|[ /:・｜])' + escapedId + '($|[ /:・｜])').test(series.label); });
+            if (groupId == null) return;
+            groupId = String(groupId); if (!groups[groupId]) groups[groupId] = { id: groupId, name: series.group_label || series.group_name || groupId, metrics: {} };
+            groups[groupId].metrics[series.metric] = C.sum(series.data || []);
+          });
+          A.barRows = Object.keys(groups).map(function (id) { var row = groups[id]; return { id: id, name: row.name, value: A.barMetric === 'income' ? C.income(row.metrics) : C.number(row.metrics[A.barMetric]) }; });
+          if (A.barMetric === 'income' && res.notes && res.notes.royalty_direct) el('analyticsBarNote').textContent += ' ロイヤリティは売上管理からの集計値です。';
+          if (!A.barRows.length) el('analyticsBarNote').textContent += ' 比較対象ごとの数値を確認できませんでした。';
+        } catch (error) {
+          if (version === A.version && request === A.barRequest) { el('analyticsBars').innerHTML = '<p class="case-empty">この内訳を取得できませんでした。比較する数字を切り替えると再取得します。</p>'; }
+          return;
+        }
       }
     }
     A.barRows.sort(function (a, b) { return (b.value === null ? -Infinity : b.value) - (a.value === null ? -Infinity : a.value); });

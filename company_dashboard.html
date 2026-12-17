@@ -1,15 +1,15 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<script src="./shared-site-config.js?v=20261214-dashboard-switch"></script>
+<script src="./shared-site-config.js?v=20261216-remaining3"></script>
 <script src="./company-dashboard-f5.js?v=20261214-dashboard-switch"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>会社収益ダッシュボード</title>
 <link rel="stylesheet" href="./dashboard-analytics.css?v=20261004.1">
 <script src="./dashboard-analytics-core.js?v=20261004.1"></script>
-<script src="./dashboard-group-analytics.js?v=20261004.1"></script>
-<script src="./dashboard-analytics.js?v=20261004.1"></script>
+<script src="./dashboard-group-analytics.js?v=20261215-2224"></script>
+<script src="./dashboard-analytics.js?v=20261215-bars"></script>
 <script src="./shared-auth.js"></script>
 <style>
 :root{
@@ -182,6 +182,7 @@ thead th.num,thead th.num .sort-btn{justify-content:flex-end}
 </style>
 <script src="./shared-gas-call.js?v=20260914-read-v1"></script>
 <script src="./shared-screen-latency.js?v=20261213-company-samples"></script>
+<script src="./company-advconfirm-f5.js?v=20261215-advconfirm"></script>
 </head>
 <body>
 <div id="loadingState" class="state">
@@ -1338,7 +1339,9 @@ async function loadAdvConfirm_() {
   STATE.advConfirmError = '';
   renderAdvConfirm_();
   try {
-    var res = await callApi_({
+    const token=SESSION?.token, type=STATE.periodType;
+    const current=()=>version===STATE.advConfirmVersion&&!groupViewRequested_()&&SESSION?.token===token&&type===STATE.periodType;
+    const gas=()=>callApi_({
       action: 'company_dashboard_advconfirm',
       sessionToken: SESSION ? SESSION.token : '',
       period_type: STATE.periodType,
@@ -1346,7 +1349,8 @@ async function loadAdvConfirm_() {
       end_date: range.end,
       ua: navigator.userAgent || ''
     });
-    if (version !== STATE.advConfirmVersion) return;
+    var res = await (window.ECOPITA_COMPANY_ADVCONFIRM?.load({type,from:range.start,to:range.end},token,current,gas) ?? gas());
+    if (!current() || res===null) return;
     if (!res || !res.ok) {
       if (res && (res.error === 'permission_denied' || res.reason === 'permission_denied' || res.error === 'unavailable')) {
         STATE.advConfirmError = '管理者のみ閲覧できます。権限または公開状態を確認してください。';

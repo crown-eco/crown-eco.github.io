@@ -52,15 +52,42 @@
     while(G.running<2&&G.queue.length){var job=G.queue.shift();if(!job.active()){job.reject(new Error('cancelled'));continue;}G.running++;(function(j){Promise.resolve().then(j.run).then(j.resolve,j.reject).finally(function(){G.running--;pump();});})(job);}
   }
   function enqueue(run,active){return new Promise(function(resolve,reject){G.queue.push({run:run,active:active,resolve:resolve,reject:reject});pump();});}
-  function reader(scope,active){return function(range){
+  function reader(scope,active,unit){return function(range){
     var key=scope.id+'|'+scope.site+'|'+range.start+'|'+range.end, hit=G.cache.get(key);
     if(hit&&Date.now()-hit.time<120000)return Promise.resolve(hit.value);
-    return enqueue(function(){return callApi_(C.groupPayload(scope.id,scope.site,scope.token,range,navigator.userAgent)).then(function(res){var value=C.groupResponse(res,scope.id,range);if(active())G.cache.set(key,{time:Date.now(),value:value});return value;});},active);
+    return enqueue(async function(){
+      if(!active())throw new Error('cancelled');
+      var payload=C.groupPayload(scope.id,scope.site,scope.token,range,navigator.userAgent);
+      var legacy=function(){
+        if(!active())throw new Error('cancelled');
+        return callApi_(payload);
+      };
+      var f5=window.ECOPITA_COMPANY_DASHBOARD;
+      // Shadow runs a detached comparison, which would outlive the queue slot.
+      var selected=!scope.site&&scope.id!=='all'&&window.ECOPITA_SITE?.group==='main'&&
+        window.ECOPITA_COMPANY_DASHBOARD_SWITCH_MODE?.(scope.id)==='primary';
+      var res=await (selected&&f5
+        ? f5.load(Object.assign({},payload,{period_type:unit}),legacy,active)
+        : legacy());
+      if(!active())throw new Error('cancelled');
+      var value=C.groupResponse(res,scope.id,range);
+      G.cache.set(key,{time:Date.now(),value:value});
+      return value;
+    },active);
   };}
   async function load(){
     var version=++G.version, scope=Object.assign({},G.scope), range=Object.assign({},G.range), unit=G.unit, compare=G.compare;
-    function active(){return G.active&&version===G.version;}
-    var read=reader(scope,active);G.buckets=C.groupBuckets(range,unit);G.data=new Array(G.buckets.length).fill(null);G.previous=[];G.previousTotal=null;G.previousRange=compare==='none'?null:C.comparisonRange(range,compare);G.previousBuckets=G.previousRange?C.groupBuckets(G.previousRange,unit):[];
+    var mainSelected=!scope.site&&scope.id!=='all'&&window.ECOPITA_SITE?.group==='main';
+    function active(){
+      if(!G.active||version!==G.version)return false;
+      if(!mainSelected)return true;
+      try {
+        var saved=JSON.parse(window.localStorage.getItem('ecopita_session')||'null');
+        return !!scope.token&&saved?.token===scope.token&&window.ECOPITA_SESSION?.token===scope.token;
+      } catch (_) { return false; }
+    }
+    if(!active())return;
+    var read=reader(scope,active,unit);G.buckets=C.groupBuckets(range,unit);G.data=new Array(G.buckets.length).fill(null);G.previous=[];G.previousTotal=null;G.previousRange=compare==='none'?null:C.comparisonRange(range,compare);G.previousBuckets=G.previousRange?C.groupBuckets(G.previousRange,unit):[];
     G.total=range.start===G.dashboard.range.start&&range.end===G.dashboard.range.end?G.dashboard:null;
     G.loading=true;el('Export').disabled=true;el('Detail').close();renderAll();status('グループの推移を読み込み中…');
     if(!G.total){try{var total=await read(range);if(!active())return;G.total=total;renderAll();}catch(e){if(!active())return;status('期間合計は未取得です。推移を先に読み込みます。',true);}}

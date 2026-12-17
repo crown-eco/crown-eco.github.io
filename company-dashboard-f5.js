@@ -19,18 +19,18 @@
     });
   }
 
-  function transport(origin, token, suffix, payload, budget, signal, group) {
+  function transport(origin, token, suffix, payload, budget, signal, group, graph) {
     var controller = new AbortController();
     var abort = function() { controller.abort(); };
     if (signal?.aborted) abort();
     else signal?.addEventListener('abort',abort,{once:true});
     var timer = root.setTimeout(function() { controller.abort(); },budget);
-    return root.fetch(origin+(group ? '/interface/f5/company/read/company_dashboard' : path)+suffix,{
+    return root.fetch(origin+(graph ? path+'_graph' : group ? '/interface/f5/company/read/company_dashboard' : path)+suffix,{
       ...(group ? {mode:'cors',referrerPolicy:'no-referrer'} : {}),
       method:'POST',cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal,
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Read-Contract':contract,
         'X-Request-ID':root.crypto.randomUUID(), ...(group ? {'X-Company-Group':group} : {})},
-      body:JSON.stringify({operation:'company_dashboard',payload:payload})
+      body:JSON.stringify({operation:graph?'company_dashboard_graph':'company_dashboard',payload:payload})
     }).then(async function(response) {
       if (response.status === 204) return {status:204};
       // Preserve real auth denial even if an intermediary strips its body.
@@ -164,5 +164,63 @@
         Array.isArray(value.kpi) || !Array.isArray(value.ranking)) return legacy();
     return value;
   }
-  root.ECOPITA_COMPANY_DASHBOARD=Object.freeze({load:load});
+  async function requestGraph(payload, stillCurrent, differences, mode, signal) {
+    var origin=root.ECOPITA_COMPANY_DASHBOARD_F5?.origin,session=root.ECOPITA_SESSION;
+    if (!['shadow','primary'].includes(mode) || root.ECOPITA_SITE?.group!=='main' ||
+        !session?.token || !(session.isAdmin===true||session.role==='admin') || !stillCurrent()) return null;
+    var token=session.token;
+    try {
+      var url=new URL(origin);
+      if(url.protocol!=='https:'||url.origin!==origin)return null;
+      var comparing=Array.isArray(differences);
+      if(comparing&&mode!=='shadow') return null;
+      var read=function() {
+        return transport(origin,token,comparing?'/compare':'',comparing?{differences}:payload,
+          comparing?5000:19000,signal,undefined,true);
+      };
+      var response=await read();
+      // Same single retry as load(): the shared reader briefly refuses concurrent reads.
+      if(!comparing&&response.status===503&&!(response.body?.contract===contract&&response.body.retry==='none')&&
+          stillCurrent()&&root.ECOPITA_SESSION?.token===token) {
+        await retryDelay(signal);
+        if(!stillCurrent()||root.ECOPITA_SESSION?.token!==token)return null;
+        response=await read();
+      }
+      if(comparing||response.status!==200||response.body?.contract!==contract||response.body.state!=='ready'||
+          !stillCurrent()||root.ECOPITA_SESSION?.token!==token)return null;
+      return response.body.value;
+    } catch (_) { return null; }
+  }
+  async function loadGraph(payload, stillCurrent, differences) {
+    var value=await requestGraph(payload,stillCurrent,differences,root.ECOPITA_COMPANY_DASHBOARD_GRAPH_MODE);
+    return value?.ok===true&&value.current_dashboard?.ok===true&&typeof value.generation==='string'&&value.generation&&
+        ['current','month','year'].every(key=>Array.isArray(value.periods?.[key]?.labels)&&
+          Array.isArray(value.periods[key].series)&&value.periods[key].notes&&value.totals?.[key])?value:null;
+  }
+  async function loadDetailGraph(payload, stillCurrent, signal) {
+    if(root.ECOPITA_COMPANY_DASHBOARD_DETAIL_MODE!=='primary')return null;
+    var from=Date.parse(payload.period.from),to=Date.parse(payload.period.to);
+    if(!Number.isFinite(from)||!Number.isFinite(to)||to<from||to-from>365*86400000)return null;
+    var value=await requestGraph(payload,stillCurrent,undefined,'primary',signal);
+    var period=value?.period,options=value?.options,notes=value?.notes;
+    if(value?.ok!==true||typeof value.generation!=='string'||!value.generation||
+        period?.type!==payload.period.type||period.from!==payload.period.from||period.to!==payload.period.to||
+        !Array.isArray(value.labels)||!value.labels.length||!value.labels.every(label=>typeof label==='string')||
+        !Array.isArray(value.series)||!Array.isArray(options?.staffs)||
+        !options.staffs.every(staff=>typeof staff?.id==='string'&&typeof staff.label==='string')||
+        ![options?.prefs,options?.companies].every(list=>Array.isArray(list)&&list.every(id=>typeof id==='string'))||
+        notes?.royalty_direct!==true||typeof notes.keihi_allocation!=='boolean')return null;
+    var expected=payload.groups.flatMap(function(group) {
+      var ids=group.type==='all'?['all']:group.type==='pref_company'?
+        group.prefs.flatMap(pref=>group.companies.map(company=>pref+':'+company)):group.ids;
+      return ids.flatMap(id=>payload.metrics.map(metric=>[group.type,id,metric]));
+    });
+    return expected.length===value.series.length&&value.series.every(function(series,index) {
+      var shape=expected[index];
+      return series?.group_type===shape[0]&&series.group_id===shape[1]&&series.metric===shape[2]&&
+        typeof series.label==='string'&&Array.isArray(series.data)&&series.data.length===value.labels.length&&
+        series.data.every(Number.isFinite);
+    })?value:null;
+  }
+  root.ECOPITA_COMPANY_DASHBOARD=Object.freeze({load:load,loadGraph:loadGraph,loadDetailGraph:loadDetailGraph});
 })(window);

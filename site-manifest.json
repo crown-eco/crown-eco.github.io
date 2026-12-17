@@ -31,13 +31,13 @@
     },
     {
       "path": "company_dashboard.html",
-      "size": 93740,
-      "sha256": "50ee94d510733dfe70aeb1e29a32a62ac55bf5fe81dab822bd69b1e825d62cb8"
+      "size": 94113,
+      "sha256": "f250a845fc8c1b7d81ed28dae527df10fe06d42fd576be124d9ebc82c163cc9c"
     },
     {
       "path": "company-dashboard-f5.js",
-      "size": 9427,
-      "sha256": "fb4f46c0599cdef9bb90501e23400df6fe0dafe42d080f929ca9ea365c560d12"
+      "size": 13415,
+      "sha256": "b15c54f5cfc7c1333044c7a394a66032a1a863e18f7ec9e6682d78dbb2a4c99e"
     },
     {
       "path": "dashboard-analytics-core.js",
@@ -51,13 +51,13 @@
     },
     {
       "path": "dashboard-analytics.js",
-      "size": 47642,
-      "sha256": "8d6a68ace9ea05da4986c68fe03f9c4b34cea744c265c6e0813677e84b80a79c"
+      "size": 51069,
+      "sha256": "c50a4b622b3d8bac30de992a4d36c5cca8fcfe8cba54acef387d1d0e1d2fd0cf"
     },
     {
       "path": "dashboard-group-analytics.js",
-      "size": 25948,
-      "sha256": "19a9c2d0883f95e6a3c8ffe3e42fae550bee8e01469ccbd39f77080e7348783b"
+      "size": 27014,
+      "sha256": "da9a92bc4bf3aafa04c5faa80f8c2284bf2a2ba9f618b7b9b42964d42e0a6a19"
     },
     {
       "path": "docs.html",
@@ -228,6 +228,11 @@
       "path": "expense-photo.js",
       "size": 2382,
       "sha256": "34bee059d5c863efc3b959f227b151f6020439b83e872b7891cea44a272fc40c"
+    },
+    {
+      "path": "company-advconfirm-f5.js",
+      "size": 3033,
+      "sha256": "7ef7808094df35d9651121a2902ca2af6e27e12d5d0d1f74873714d75a57abe2"
     }
   ],
   "file_sources": [
@@ -245,27 +250,33 @@
     },
     {
       "path": "company_dashboard.html",
-      "source_commit": "efac61fa54bb2390fe9e7ac40abef01f88757d70",
-      "source_sha256": "50ee94d510733dfe70aeb1e29a32a62ac55bf5fe81dab822bd69b1e825d62cb8",
-      "sha256": "50ee94d510733dfe70aeb1e29a32a62ac55bf5fe81dab822bd69b1e825d62cb8"
+      "source_commit": "ca43b63624e0644b1d0444f25a6205499250f2c0",
+      "source_sha256": "f250a845fc8c1b7d81ed28dae527df10fe06d42fd576be124d9ebc82c163cc9c",
+      "sha256": "f250a845fc8c1b7d81ed28dae527df10fe06d42fd576be124d9ebc82c163cc9c"
+    },
+    {
+      "path": "company-advconfirm-f5.js",
+      "source_commit": "ca43b63624e0644b1d0444f25a6205499250f2c0",
+      "source_sha256": "7ef7808094df35d9651121a2902ca2af6e27e12d5d0d1f74873714d75a57abe2",
+      "sha256": "7ef7808094df35d9651121a2902ca2af6e27e12d5d0d1f74873714d75a57abe2"
     },
     {
       "path": "company-dashboard-f5.js",
-      "source_commit": "5526900595e8a5614b2827767e244991332b2e44",
-      "source_sha256": "fb4f46c0599cdef9bb90501e23400df6fe0dafe42d080f929ca9ea365c560d12",
-      "sha256": "fb4f46c0599cdef9bb90501e23400df6fe0dafe42d080f929ca9ea365c560d12"
+      "source_commit": "ca43b63624e0644b1d0444f25a6205499250f2c0",
+      "source_sha256": "b15c54f5cfc7c1333044c7a394a66032a1a863e18f7ec9e6682d78dbb2a4c99e",
+      "sha256": "b15c54f5cfc7c1333044c7a394a66032a1a863e18f7ec9e6682d78dbb2a4c99e"
     },
     {
       "path": "dashboard-analytics.js",
-      "source_commit": "51a5cf1e4dbca9a816b69dcd1e6b1f4bd36bcf9a",
-      "source_sha256": "8d6a68ace9ea05da4986c68fe03f9c4b34cea744c265c6e0813677e84b80a79c",
-      "sha256": "8d6a68ace9ea05da4986c68fe03f9c4b34cea744c265c6e0813677e84b80a79c"
+      "source_commit": "ca43b63624e0644b1d0444f25a6205499250f2c0",
+      "source_sha256": "c50a4b622b3d8bac30de992a4d36c5cca8fcfe8cba54acef387d1d0e1d2fd0cf",
+      "sha256": "c50a4b622b3d8bac30de992a4d36c5cca8fcfe8cba54acef387d1d0e1d2fd0cf"
     },
     {
       "path": "dashboard-group-analytics.js",
-      "source_commit": "de6a02272a89b5cd7b7cdd8ee37a53713c6a6de1",
-      "source_sha256": "19a9c2d0883f95e6a3c8ffe3e42fae550bee8e01469ccbd39f77080e7348783b",
-      "sha256": "19a9c2d0883f95e6a3c8ffe3e42fae550bee8e01469ccbd39f77080e7348783b"
+      "source_commit": "ca43b63624e0644b1d0444f25a6205499250f2c0",
+      "source_sha256": "da9a92bc4bf3aafa04c5faa80f8c2284bf2a2ba9f618b7b9b42964d42e0a6a19",
+      "sha256": "da9a92bc4bf3aafa04c5faa80f8c2284bf2a2ba9f618b7b9b42964d42e0a6a19"
     },
     {
       "path": "document-command.mjs",
