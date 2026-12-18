@@ -118,10 +118,33 @@
       invalidate() { Object.values(clients).forEach(client => client.invalidate()); }
     });
   }
+  const receiptContractId = /^AC-\d{6}-\d{4}-[0-9A-Z]{3}$/;
+  const receiptOrderKey = /^order_(AC-\d{6}-\d{4}-[0-9A-Z]{3})(?:_split_\d+)?$/;
+  const receiptInvoiceKey = /^(invoice_(?:HM-|CP-|YA-C|HC-|RM-|EC-|CPD-|CPM-)[A-Za-z0-9-]+_[A-Za-z0-9-]*_)(AC-\d{6}-\d{4}-[0-9A-Z]{3})(_\d{14})$/;
+
+  function anonymizeReceiptContractFields(dto) {
+    if (!dto || typeof dto !== 'object' || Array.isArray(dto)) return dto;
+    const sanitized = {...dto};
+    const strip = value => typeof value === 'string' && receiptContractId.test(value) ? '' : value;
+    for (const key of ['contract_ids', 'contract_doc_nos']) {
+      if (Array.isArray(dto[key])) sanitized[key] = dto[key].map(strip);
+    }
+    if (Array.isArray(dto.paid_rows)) sanitized.paid_rows = dto.paid_rows.map(row => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+      const item = {...row};
+      if (Object.hasOwn(row, 'contract_id')) item.contract_id = strip(row.contract_id);
+      if (typeof row.z_key === 'string') {
+        if (receiptOrderKey.test(row.z_key)) item.z_key = row.z_key.replace(receiptOrderKey, (value, cid) => value.replace(cid, ''));
+        else item.z_key = row.z_key.replace(receiptInvoiceKey, '$1$3');
+      }
+      return item;
+    });
+    return sanitized;
+  }
   function companyReceipt(value, caseId) {
     if (!validCase(caseId)) throw Error('dto_invalid');
     const dto = project(value, 'receipt_lookup', caseId);
-    if (/(?:^|[^\p{L}\p{N}])(?:AC|AR|ES|AP|AT|GP|AG)\s*[-_]?\s*\d{4,}/iu.test(JSON.stringify(dto))) throw Error('dto_invalid');
+    if (/(?:^|[^\p{L}\p{N}])(?:AC|AR|ES|AP|AT|GP|AG)\s*[-_]?\s*\d{4,}/iu.test(JSON.stringify(anonymizeReceiptContractFields(dto)))) throw Error('dto_invalid');
     return dto;
   }
   const instance = Object.freeze({ create, validCase, companyReceipt });
