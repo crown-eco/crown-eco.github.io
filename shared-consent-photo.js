@@ -68,7 +68,7 @@ async function stage(url, token, photo, current) {
     for (var attempt = 0; attempt < 3 && current(); attempt++) {
       var response = await root.fetch(url, {
         method:'POST', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(10000),
-        headers:{'Content-Type':'application/json','X-Ecopita-Session':token},
+        headers:{'Content-Type':'application/json','X-Ecopita-Session':token,'X-Ecopita-Photo-Attempt':String(attempt+1)},
         body:JSON.stringify({mime:photo.mime,data:photo.data})
       });
       if (response.status === 401) { result = 'fallback_401'; return {}; }
@@ -134,7 +134,7 @@ async function stageInBackground(url, token, photo, current, onDone, signal) {
       var response = await root.fetch(url, {
         method:'POST', credentials:'omit', redirect:'error',
         signal:AbortSignal.any ? AbortSignal.any([signal,timeout]) : timeout,
-        headers:{'Content-Type':'application/json','X-Ecopita-Session':token},
+        headers:{'Content-Type':'application/json','X-Ecopita-Session':token,'X-Ecopita-Photo-Attempt':String(attempt)},
         body:JSON.stringify({mime:photo.mime,data:photo.data})
       });
       if (!active() || response.status === 401 || response.status === 403) return;
