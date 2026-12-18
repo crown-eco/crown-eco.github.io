@@ -577,4 +577,4 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
   root.ECOPITA_COMPANY_READ = Object.freeze({mode:mode,load:load});
 })(window);
 window.ECOPITA_DOCUMENT_COMMAND = JSON.parse("{\"enabled\":true,\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"quote\":false,\"receipt\":false}");
-window.ECOPITA_S4_SCREENS = {...{"siteSlot":"site_2","estimate":"gas","expense":"gas","reserve":"gas","pilotStaff":[],"gasFallback":{"estimate":true,"expense":false,"reserve":false}},groupId:window.ECOPITA_SITE.group};
+window.ECOPITA_S4_SCREENS = {...{"siteSlot":"site_2","estimate":"cloud","expense":"gas","reserve":"gas","pilotStaff":["0048"],"gasFallback":{"estimate":true,"expense":false,"reserve":false}},groupId:window.ECOPITA_SITE.group};
