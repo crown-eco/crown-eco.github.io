@@ -521,7 +521,11 @@ async function doLogout(){
   renderSnapshotAsOf_(null);
   if(doLogout.pending)return;
   doLogout.pending=true;
-  await window.ECOPITA_LOGOUT_SERVERS(token);
+  if(await window.ECOPITA_LOGOUT_SERVERS(token) === false) {
+    doLogout.pending=false;
+    window.ECOPITA_LOGOUT_UNCONFIRMED();
+    return;
+  }
   localStorage.removeItem('ecopita_session');
   location.href=window.ECOPITA_SITE.baseUrl + '/login.html';
 }

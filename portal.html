@@ -486,7 +486,7 @@ var PortalDirect=(function(){
   function endpoint(){var u=new URL(PORTAL_SHADOW_URL);if(u.protocol!=='https:'||u.pathname!=='/v1/shadow'||u.search||u.hash||u.username||u.password||!u.hostname.endsWith('.run.app'))throw Error('direct_unavailable');return u.href;}
   function open(v){if(!v||Object.keys(v).sort().join('|')!=='payload|signature'||typeof v.payload!=='string'||!/^[a-f0-9]{64}$/.test(v.signature))throw Error('direct_unavailable');return JSON.parse(v.payload);}
   function register(v,r){if(!v)return;var p=open(v);if(p.aud!=='business-portal-revoke-v1'||p.iss!=='portal-gas'||p.site!=='main'||p.exp<=Date.now()||!displayCurrent_(r))return;if(!cap||cap.payload!==v.payload){attempt++;outcome='none';}cap=v;capToken=r.token;}
-  function revoke(opts){var wait=!!(opts&&opts.wait);var current=cap;cap=null;if(!current)return Promise.resolve(outcome);var id=++attempt;outcome='unknown';var p;try{p=open(current);if(p.exp<=Date.now())return Promise.resolve(outcome);var url=endpoint();var init=function(action){return {method:'POST',mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({mode:'revoke',body:{v:1,action:action,capability:current}})};};var accept=function(r){return !!(r&&r.ok&&r.state==='committed'&&r.request_id===p.jti&&Number.isSafeInteger(r.accepted_at)&&r.accepted_at>=p.iat&&r.accepted_at<p.exp&&r.deny_until===r.accepted_at+300000);};return fetch(url,init('revoke')).then(function(r){if(!r.ok)throw Error();return r.json();}).then(function(r){if(id!==attempt)return;if(accept(r)){outcome='committed';return;}throw Error();}).catch(function(){if(id!==attempt||Date.now()>=p.exp)return;return fetch(url,init('readback')).then(function(r){if(!r.ok)throw Error();return r.json();}).then(function(r){if(id===attempt&&accept(r))outcome='committed';}).catch(function(){});}).then(function(){return outcome;},function(){return outcome;});}catch(_){return Promise.resolve(outcome);} }
+  function revoke(opts){var wait=!!(opts&&opts.wait);var current=cap;cap=null;if(!current)return Promise.resolve(outcome);var id=++attempt;outcome='unknown';var p;try{p=open(current);if(p.exp<=Date.now()){if(window.ECOPITA_LOGOUT_DIRECT_ENABLED())outcome='expired';return Promise.resolve(outcome);}var url=endpoint();var init=function(action){return {method:'POST',mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({mode:'revoke',body:{v:1,action:action,capability:current}})};};var accept=function(r){return !!(r&&r.ok&&r.state==='committed'&&r.request_id===p.jti&&Number.isSafeInteger(r.accepted_at)&&r.accepted_at>=p.iat&&r.accepted_at<p.exp&&r.deny_until===r.accepted_at+300000);};return fetch(url,init('revoke')).then(function(r){if(!r.ok)throw Error();return r.json();}).then(function(r){if(id!==attempt)return;if(accept(r)){outcome='committed';return;}throw Error();}).catch(function(){if(id!==attempt||Date.now()>=p.exp)return;return fetch(url,init('readback')).then(function(r){if(!r.ok)throw Error();return r.json();}).then(function(r){if(id===attempt&&accept(r))outcome='committed';}).catch(function(){});}).then(function(){if(window.ECOPITA_LOGOUT_DIRECT_ENABLED()&&id===attempt&&outcome==='unknown')cap=current;return outcome;},function(){return outcome;});}catch(_){return Promise.resolve(outcome);} }
   window.addEventListener('storage',function(e){if(e.key==='ecopita_session'||e.key===null)revoke();});
   async function resolve(json,request,params,timing){if(!main())return json;if(json&&json._portal_revoke){register(json._portal_revoke,request);delete json._portal_revoke;}var carrier=json&&json._portal_direct;if(!carrier)return json;if(timing)timing.path='fallback';var controller=new AbortController(),timer=setTimeout(function(){controller.abort();},15000);
     function current(){return displayCurrent_(request)&&!document.hidden;}
@@ -715,10 +715,22 @@ function doLogout() {
     location.href = window.ECOPITA_SITE.baseUrl + '/login.html?redirect=' + encodeURIComponent(location.href);
   };
   // Cover cold preflight, revoke, and readback; keepalive continues transport if this bound wins.
-  timer = setTimeout(leave, 15000);
+  var direct=window.ECOPITA_LOGOUT_DIRECT_ENABLED();
+  if(!direct) timer = setTimeout(leave, 15000);
   var pending = null;
   try { pending = PortalDirect.revoke({wait:true}); } catch (e) { pending = null; }
   var servers = window.ECOPITA_LOGOUT_SERVERS(STATE.token);
+  if(direct) {
+    function unconfirmed() {
+      doLogout.pending=false;
+      if(button){button.disabled=false;button.textContent='ログアウト';}
+      window.ECOPITA_LOGOUT_UNCONFIRMED();
+    }
+    return Promise.all([Promise.resolve(pending), servers]).then(function(results) {
+      if(results[1]!==true || results[0]==='unknown') return unconfirmed();
+      leave();
+    },unconfirmed);
+  }
   Promise.all([Promise.resolve(pending), servers]).then(leave, function() { servers.then(leave, leave); });
 }
 

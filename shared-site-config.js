@@ -20,10 +20,76 @@ if (window.ECOPITA_SITE && window.ECOPITA_SITE.group === 'main') window.ECOPITA_
 
   // Explicit user logout only. Keep site-mismatch and auth-error guards unchanged.
   var logoutToken = null, logoutPending = null;
+  root.ECOPITA_LOGOUT_DIRECT_ENABLED = function() { return root.ECOPITA_LOGOUT_DIRECT === true; };
+  root.ECOPITA_LOGOUT_UNCONFIRMED = function() {
+    root.alert('ログアウトを確認できませんでした。もう一度お試しください。');
+  };
+  function logoutPost_(url,body,milliseconds,redirect) {
+    var timer, controller = new AbortController();
+    var timeout = new Promise(function(resolve) {
+      timer = setTimeout(function() { resolve({outage:true}); controller.abort(); }, milliseconds);
+    });
+    var request = Promise.resolve().then(function() {
+      return siteFetch.call(root,url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},
+        body:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:redirect,
+        referrerPolicy:'no-referrer',keepalive:true,signal:controller.signal});
+    }).then(async function(response) {
+      if (response.status >= 500) return {outage:true};
+      if (!response.ok) return {confirmed:false};
+      try {
+        var result=await response.json();
+        return {confirmed:result && result.ok === true && (redirect === 'follow' || result.status === 'revoked'),
+          linked:result && result.ok === true && result.status === 'linked',
+          family:result && result.ok === true && result.family_status === 'revoked'};
+      } catch (_) { return {confirmed:false}; }
+    },function() { return {confirmed:false}; });
+    return Promise.race([request,timeout]).finally(function() { clearTimeout(timer); });
+  }
+  root.ECOPITA_LINK_BROWSER_TOKENS=async function(previous,token){
+    try{
+      var target=new URL(root.ECOPITA_LOGOUT_CLOUD_URL);
+      if(target.protocol!=='https:' || target.username || target.password || target.search || target.hash ||
+         target.pathname!=='/v1/logout' || !/^[a-f0-9]{64}$/.test(previous) || !/^[a-f0-9]{64}$/.test(token)) return false;
+      var result=await logoutPost_(target.href,{previous:previous,token:token},5500,'error');
+      return result.linked===true;
+    }catch(_){return false;}
+  };
+  async function directLogout_(token) {
+    var start=performance.now(), outcome='unconfirmed';
+    try {
+      var target=new URL(root.ECOPITA_LOGOUT_CLOUD_URL);
+      if(target.protocol!=='https:' || target.username || target.password || target.search || target.hash ||
+         target.pathname!=='/v1/logout') return false;
+      if(typeof token!=='string' || !token || token.length>4096) return false;
+      var result=await logoutPost_(target.href,{token:token},5500,'error');
+      if (result.confirmed === true) { outcome='cloud'; return true; }
+      if (!result.outage || root.ECOPITA_LOGOUT_OUTAGE_FALLBACK === false) return false;
+      var portalUrl='https://script.google.com/macros/s/AKfycbyWAsYrvJs4ihH046NL-tIzUBsPM7rOdm0MSdKjptR9KliR6Et0SvS_2z_egd4I7476FQ/exec';
+      var body={form_type:'portal_login',action:'logout',sessionToken:token};
+      outcome='fallback_unconfirmed';
+      var system=await logoutPost_(AUTH_URL,body,7500,'follow');
+      var portal=await logoutPost_(portalUrl,{form_type:'portal_login',action:'browser_logout',sessionToken:token,site:root.ECOPITA_SITE.group},7500,'follow');
+      if (system.confirmed === true && portal.confirmed === true && (system.family === true || portal.family === true)) {
+        outcome='fallback_confirmed';
+        return true;
+      }
+      return false;
+    } catch (_) { return false; }
+    finally {
+      try { root.dispatchEvent(new CustomEvent('ecopita:logout-completion',{detail:{
+        outcome:outcome,site:root.ECOPITA_SITE.group,elapsed_ms:Math.round(performance.now()-start)
+      }})); } catch (_) {}
+    }
+  }
+
   root.ECOPITA_LOGOUT_SERVERS = function(token) {
     if (!token) return Promise.resolve();
     if (logoutPending && logoutToken === token) return logoutPending;
     logoutToken = token;
+    if (root.ECOPITA_LOGOUT_DIRECT_ENABLED()) {
+      logoutPending=directLogout_(token).finally(function(){ if (logoutToken===token) {logoutToken=null;logoutPending=null;} });
+      return logoutPending;
+    }
     var portalUrl = 'https://script.google.com/macros/s/AKfycbyWAsYrvJs4ihH046NL-tIzUBsPM7rOdm0MSdKjptR9KliR6Et0SvS_2z_egd4I7476FQ/exec';
     // A timeout releases the browser wait; it cannot stop a running GAS handler.
     function send(url) {

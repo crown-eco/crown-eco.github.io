@@ -453,7 +453,11 @@ function doLogout(){
   doLogout.pending=true;
   clearDisplayCache_();
   function leave(){try{localStorage.removeItem('ecopita_session');}catch(e){}window.location.href=window.ECOPITA_SITE.baseUrl + '/portal.html';}
-  window.ECOPITA_LOGOUT_SERVERS(STATE.token).then(leave,leave);
+  window.ECOPITA_LOGOUT_SERVERS(STATE.token).then(function(result) {
+    if(result !== false) return leave();
+    doLogout.pending=false;
+    window.ECOPITA_LOGOUT_UNCONFIRMED();
+  },leave);
 }
 
 function initResize(){

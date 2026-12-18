@@ -127,7 +127,12 @@ window.ECOPITA_IS_AUTH_ERROR=function(msg){return typeof msg==='string'&&(/セ�
       try { localStorage.removeItem('ecopita_session'); } catch (e) {}
       location.href = LOGIN_URL + '?redirect=' + encodeURIComponent(location.href);
     }
-    window.ECOPITA_LOGOUT_SERVERS(session.token).then(leave, leave);
+    window.ECOPITA_LOGOUT_SERVERS(session.token).then(function(result) {
+      if(result !== false) return leave();
+      window.ECOPITA_LOGOUT_USER.pending=false;
+      if(button){button.disabled=false;button.textContent='ログアウト';}
+      window.ECOPITA_LOGOUT_UNCONFIRMED();
+    }, leave);
   };
 
   // ログアウトボタンとユーザー表示を挿入

@@ -430,7 +430,7 @@ function handleLoginSuccess(r) {
   }
 }
 
-function completeLogin(token, staffId, displayName, role) {
+async function completeLogin(token, staffId, displayName, role) {
   var safeRole = role || _totpRole || '';
   var session = {
     token: token,
@@ -448,6 +448,19 @@ function completeLogin(token, staffId, displayName, role) {
     expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000 // 7日（サーバTTLと整合）
   };
   if (window.ECOPITA_SITE_NOTICE(session)) { showScreen_(''); return; }
+  if(window.ECOPITA_LOGOUT_DIRECT_ENABLED?.()){
+    var previous;
+    try {previous=JSON.parse(localStorage.getItem('ecopita_session')||'null');}catch(_){}
+    if(previous && previous.token!==token && previous.staffId===staffId && previous.expiresAt>Date.now()){
+      var linked=await window.ECOPITA_LINK_BROWSER_TOKENS(previous.token,token);
+      if(!linked){
+        // Do not replace the only locally accessible parent until the link is confirmed.
+        await window.ECOPITA_LOGOUT_SERVERS(token);
+        window.alert('ログインの引き継ぎを確認できませんでした。前の画面からログアウトして再度お試しください。');
+        return;
+      }
+    }
+  }
   localStorage.setItem('ecopita_session', JSON.stringify(session));
   _currentScreen = '';
   location.href = redirectUrl;
