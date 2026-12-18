@@ -11,7 +11,7 @@
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-read-wiring.js"></script>
 <script src="./shared-screen-latency.js?v=20261124-order-async-v1"></script>
-<script src="./shared-consent-photo.js?v=20261125-1"></script>
+<script src="./shared-consent-photo.js?v=20261218-1241"></script>
 <script>
   window.RECAPTCHA_SITE_KEY = '6Lc6D6otAAAAADVD1SF958DQkj86yw0N3yUmZA0b';
 </script>
@@ -1433,7 +1433,13 @@ function consentPhotoStageUrl_() {
   } catch (_) {}
   return null;
 }
+var consentRetry_ = null;
+function stopConsentRetry_() {
+  if (consentRetry_) consentRetry_.abort();
+  consentRetry_ = null;
+}
 function selectConsentPhoto_(input) {
+  if (input.files && input.files[0]) stopConsentRetry_();
   var url = consentPhotoStageUrl_();
   var token = window.ECOPITA_SESSION?.token;
   if (input.files && input.files[0]) consentPhotoState_.staged = null;
@@ -1449,6 +1455,12 @@ function selectConsentPhoto_(input) {
       var result = await window.ECOPITA_CONSENT_PHOTO.stage(url, token, photo, current);
       if (!current()) return;
       if (result.photo_id) consentPhotoState_.staged = {url:url,token:token,result:result};
+      if (result.retry) {
+        var retry = consentRetry_ = new AbortController();
+        window.ECOPITA_CONSENT_PHOTO.stageInBackground(url, token, photo, current, function(done) {
+          if (current() && consentRetry_ === retry) consentPhotoState_.staged = {url:url,token:token,result:done};
+        }, retry.signal);
+      }
       if (result.message) consentStatus_(result.message);
     },
     ready:function(ready) { document.getElementById('consentPhotoContinue').disabled = !ready; }
@@ -1463,6 +1475,7 @@ function consentCanSubmit_() {
   return consentPhotoState_.allowed && !consentPhotoState_.busy && (!consentPhotoState_.required || !!consentPhotoState_.photo);
 }
 function consentAttachOrder_(payload) {
+  stopConsentRetry_();
   // 写真なしの旧注文は既存の契約ID生成を維持する。
   if (!consentPhotoState_.photo) return;
   // 入力変更/写真変更は別試行。通信断だけの再送は同じ契約IDを使う。

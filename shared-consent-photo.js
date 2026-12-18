@@ -58,6 +58,10 @@ async function select(state, input, ui, compressor) {
     }
   }
 }
+var retryDelays = new WeakMap();
+function retryable(response, body) {
+  return response.status === 503 && (body?.error_code === 'authorization_unavailable' || body?.error_code === 'photo_busy');
+}
 async function stage(url, token, photo, current) {
   var start = root.performance.now(), result = 'failure', quota = false, busy = false;
   try {
@@ -68,7 +72,7 @@ async function stage(url, token, photo, current) {
         body:JSON.stringify({mime:photo.mime,data:photo.data})
       });
       if (response.status === 401) { result = 'fallback_401'; return {}; }
-      var body;
+      var body = null;
       try { body = await response.json(); } catch (_) {}
       if (!current()) return {};
       if (response.ok && body?.ok === true &&
@@ -85,7 +89,14 @@ async function stage(url, token, photo, current) {
         await new Promise(function(resolve) { root.setTimeout(resolve, wait); });
         continue;
       }
-      if (response.status === 503) { result = 'fallback_503'; return {}; }
+      if (response.status === 503) {
+        result = 'fallback_503';
+        if (attempt === 2 && retryable(response, body)) {
+          retryDelays.set(photo, wait);
+          return {retry:true};
+        }
+        return {};
+      }
       if (response.status === 429) result = 'quota';
       return {message: response.status === 403 ? '送信できませんでした。管理者に連絡してください' : '写真を送り直してください'};
     }
@@ -96,5 +107,54 @@ async function stage(url, token, photo, current) {
     try { root.performance.measure('consent_photo_stage', {start:start,end:root.performance.now(),detail:{result:result,quota:quota,busy:busy}}); } catch (_) {}
   }
 }
-root.ECOPITA_CONSENT_PHOTO = { compress:compress, select:select, stage:stage };
+function pause(ms, signal) {
+  return new Promise(function(resolve) {
+    var id = root.setTimeout(finish, ms);
+    function finish() {
+      root.clearTimeout(id);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    signal.addEventListener('abort', finish, {once:true});
+  });
+}
+async function stageInBackground(url, token, photo, current, onDone, signal) {
+  var start = root.performance.now(), result = 'stopped', wait = retryDelays.get(photo);
+  retryDelays.delete(photo);
+  function active() { return !signal.aborted && current(); }
+  try {
+    for (var attempt = 4; attempt <= 18 && active(); attempt++) {
+      var delay = Math.max(attempt <= 9 ? 10000 : 20000, Number.isSafeInteger(wait) ? wait : 0);
+      var remaining = 240000 - (root.performance.now() - start);
+      if (remaining <= 0) { result = 'gave_up'; return; }
+      await pause(Math.min(remaining, delay), signal);
+      if (!active()) return;
+      if (delay > remaining || root.performance.now() - start > 240000) { result = 'gave_up'; return; }
+      var timeout = AbortSignal.timeout(10000);
+      var response = await root.fetch(url, {
+        method:'POST', credentials:'omit', redirect:'error',
+        signal:AbortSignal.any ? AbortSignal.any([signal,timeout]) : timeout,
+        headers:{'Content-Type':'application/json','X-Ecopita-Session':token},
+        body:JSON.stringify({mime:photo.mime,data:photo.data})
+      });
+      if (!active() || response.status === 401 || response.status === 403) return;
+      var body = await response.json();
+      if (!active()) return;
+      if (response.ok && body?.ok === true && typeof body.photo_id === 'string' && body.photo_id &&
+          typeof body.photo_nonce === 'string' && body.photo_nonce) {
+        onDone({photo_id:body.photo_id,photo_nonce:body.photo_nonce});
+        result = 'success_after_retry';
+        return;
+      }
+      if (!retryable(response, body)) return;
+      wait = body.retry_after_ms;
+    }
+    if (active()) result = 'gave_up';
+  } catch (_) {
+    // Only explicit transient 503 responses permit another upload.
+  } finally {
+    try { root.performance.measure('consent_photo_stage', {start:start,end:root.performance.now(),detail:{background:true,result:result}}); } catch (_) {}
+  }
+}
+root.ECOPITA_CONSENT_PHOTO = { compress:compress, select:select, stage:stage, stageInBackground:stageInBackground };
 })(window);

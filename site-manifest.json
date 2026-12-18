@@ -71,8 +71,8 @@
     },
     {
       "path": "estimate.html",
-      "size": 307520,
-      "sha256": "00c950a820f9223cfa2b5180723c586ec7222fe24ff703513357e8ead09132a3"
+      "size": 307525,
+      "sha256": "1deade70f4e3677cb07a820ed5cb5f070e68925a10707d96130f3fb10c5a8e41"
     },
     {
       "path": "expense.html",
@@ -101,8 +101,8 @@
     },
     {
       "path": "index.html",
-      "size": 186198,
-      "sha256": "a4bb64cf2a9ef2e0a4467e68b236edfbeda315c647b97977649ed127665fb37f"
+      "size": 186743,
+      "sha256": "1be0c753e28cb525f4c15bce019cae8626616d37728b57a7ddf849765d9e44de"
     },
     {
       "path": "invoice.html",
@@ -171,8 +171,8 @@
     },
     {
       "path": "shared-consent-photo.js",
-      "size": 5013,
-      "sha256": "508e048f47b1efaa6c48865ae26a3452875b1224ae7b5a92a8f87cc07a214dd0"
+      "size": 7685,
+      "sha256": "c795f4ca2d31d736c05b6ad90ab3fe35d82decd5672e3a82a1826c31de73408e"
     },
     {
       "path": "shared-customer-tax.js",
@@ -288,7 +288,7 @@
       "path": "estimate.html",
       "source_commit": "72341e7d68577102eb7c5c86b5941f98229578ef",
       "source_sha256": "76b8faae1166c7868ed375c2fdb97b01decd3a87a103c31a2397613a3c91e262",
-      "sha256": "00c950a820f9223cfa2b5180723c586ec7222fe24ff703513357e8ead09132a3"
+      "sha256": "1deade70f4e3677cb07a820ed5cb5f070e68925a10707d96130f3fb10c5a8e41"
     },
     {
       "path": "expense-photo.js",
@@ -316,9 +316,9 @@
     },
     {
       "path": "index.html",
-      "source_commit": "3ebb5c8daf5bd90c7d4f770c3c0e6fca799bde20",
-      "source_sha256": "a4bb64cf2a9ef2e0a4467e68b236edfbeda315c647b97977649ed127665fb37f",
-      "sha256": "a4bb64cf2a9ef2e0a4467e68b236edfbeda315c647b97977649ed127665fb37f"
+      "source_commit": "72341e7d68577102eb7c5c86b5941f98229578ef",
+      "source_sha256": "1be0c753e28cb525f4c15bce019cae8626616d37728b57a7ddf849765d9e44de",
+      "sha256": "1be0c753e28cb525f4c15bce019cae8626616d37728b57a7ddf849765d9e44de"
     },
     {
       "path": "invoice.html",
@@ -379,6 +379,12 @@
       "source_commit": "120076b2d120f55b7dae371e72c3903ab28501a1",
       "source_sha256": "5ad13f66c3d54396cd9707fd2e3cf0f4b3b000b5cc4801b3496d768cc426ec32",
       "sha256": "5ad13f66c3d54396cd9707fd2e3cf0f4b3b000b5cc4801b3496d768cc426ec32"
+    },
+    {
+      "path": "shared-consent-photo.js",
+      "source_commit": "72341e7d68577102eb7c5c86b5941f98229578ef",
+      "source_sha256": "c795f4ca2d31d736c05b6ad90ab3fe35d82decd5672e3a82a1826c31de73408e",
+      "sha256": "c795f4ca2d31d736c05b6ad90ab3fe35d82decd5672e3a82a1826c31de73408e"
     },
     {
       "path": "shared-email-check.js",
