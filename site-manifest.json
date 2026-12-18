@@ -76,8 +76,8 @@
     },
     {
       "path": "expense.html",
-      "size": 93457,
-      "sha256": "7b5a685774aaf5a2a963b1d2f42fb8641dd726667024a046986030b30e422fc4"
+      "size": 93523,
+      "sha256": "b3e8843de45e39a9728ea995b067f3c1ce6d2affa7e7525ebb86292126e3f26c"
     },
     {
       "path": "form-direct-read.js",
@@ -298,9 +298,9 @@
     },
     {
       "path": "expense.html",
-      "source_commit": "72341e7d68577102eb7c5c86b5941f98229578ef",
+      "source_commit": "9ca5ea76fedb22b6e3e0bec5f1740776ae212069",
       "source_sha256": "179143568be81958cbb3e77b087c5a8a5bbc757be5a860b68d6cbd18fd406ac7",
-      "sha256": "7b5a685774aaf5a2a963b1d2f42fb8641dd726667024a046986030b30e422fc4"
+      "sha256": "b3e8843de45e39a9728ea995b067f3c1ce6d2affa7e7525ebb86292126e3f26c"
     },
     {
       "path": "form-read-wiring.js",

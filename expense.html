@@ -1189,7 +1189,7 @@ function expenseScreenActor(session,group) {
 }
 
 function expenseWriteRoute() {
-  var api = window.ECOPITA_S4_COMMAND, config = window.ECOPITA_S4_SCREENS;
+  var api = window.ECOPITA_S4_COMMAND, config = window.ECOPITA_EXPENSE_SCREEN || window.ECOPITA_S4_SCREENS;
   if (!api) return config?.expense === 'cloud' ? 'unavailable' : 'gas';
   return api.mode(config, window.ECOPITA_FORM_READ_SITE, window.ECOPITA_SESSION, 'expense');
 }
@@ -1498,7 +1498,7 @@ async function submitExpenseCloud(route, payload, items, contract, button) {
       if (selectedContract !== contract || expenseCloudView !== view) return {state:'waiting'};
       if (route === 'status' || pending) {
         if (mainSubmission && !pending) return {state:'waiting'};
-        var allowRetry = window.ECOPITA_S4_COMMAND.mode(window.ECOPITA_S4_SCREENS, window.ECOPITA_FORM_READ_SITE,
+        var allowRetry = window.ECOPITA_S4_COMMAND.mode(window.ECOPITA_EXPENSE_SCREEN || window.ECOPITA_S4_SCREENS, window.ECOPITA_FORM_READ_SITE,
           window.ECOPITA_SESSION, 'expense') === 'cloud';
         return activeClient.resumeExpense(identity, allowRetry, source, closedOptions);
       }
