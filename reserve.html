@@ -11,7 +11,7 @@
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-session-read.js"></script>
 <script src="./form-read-wiring.js?v=20261211-cloud-latency-v1"></script>
-<script src="./s4-screen-command.js"></script>
+<script src="./s4-screen-command.js?v=20261217-2030"></script>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--green:#2e7d32;--green-dark:#1b5e20;--bg:#f5f7fa;--card:#fff;--text:#1a1a1a;--text-sub:#5f6368;--border:#dce1e8;--radius:14px;--red:#c62828;--orange:#e65100}
@@ -235,6 +235,10 @@ async function doSearch() {
 function escHtml_(value) { return String(value == null ? "" : value).replace(/[&<>"']/g, function(c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
 
 function renderCaseInfo(r) {
+  if (caseData && caseData.case_id !== r.case_id) {
+    document.getElementById('action_error').style.display = 'none';
+    document.getElementById('date_error').style.display = 'none';
+  }
   caseData = r;
   var html = '';
   html += '<div class="info-row"><span class="info-label">案件番号</span><span class="info-value">' + escHtml_(r.case_id) + '</span></div>';
@@ -245,6 +249,12 @@ function renderCaseInfo(r) {
   document.getElementById('case_info').innerHTML = html;
   document.getElementById('step2').classList.remove('hidden');
   document.getElementById('step2').scrollIntoView({ behavior: 'smooth' });
+  if (window.ECOPITA_RESERVATION_SCREEN && window.ECOPITA_S4_COMMAND?.reservationCompany?.(window.ECOPITA_RESERVATION_SCREEN)) {
+    // Cleanup is silent. A status reply on opening a case is about an earlier action.
+    Promise.resolve().then(function() {
+      if (caseData === r) return reservationClient().reconcileCompanyReservations(r.case_id);
+    }).catch(function() {});
+  }
 }
 
 function showDateForm() {
@@ -310,6 +320,7 @@ async function sendLegacyReservation(payload) {
 function reservationClient() {
   if (!reservationCommand) reservationCommand = window.ECOPITA_S4_COMMAND.create({
     baseUrl: window.ECOPITA_FORM_READ_SITE.baseUrl,
+    reservationConfig: window.ECOPITA_RESERVATION_SCREEN,
     getSession: function() { return window.ECOPITA_SESSION; },
     storage: window.localStorage, fetch: window.fetch.bind(window), crypto: window.crypto, locks: navigator.locks
   });
@@ -330,24 +341,50 @@ function mayHaveMainReservation(commandApi, session) {
   return false;
 }
 
-async function sendCloudReservation(action, extra, legacyPayload, config, resumeOnly) {
+async function sendCloudReservation(action, extra, legacyPayload, config, resumeOnly, companyGas) {
   if (reservationCloudSending) return;
   reservationCloudSending = true;
   try {
     var selected = caseData;
+    var previous = false;
     var payload = Object.assign({case_id: selected.case_id, action: action}, extra);
-    var command = reservationClient();
+    var command = reservationClient(), session = window.ECOPITA_SESSION;
+    function currentView() { return caseData === selected && window.ECOPITA_SESSION === session; }
     function display(result) {
       if (caseData !== selected) return;
+      if (result.state === 'relogin') {
+        reservationButtons(false);
+        window.ECOPITA_RELOGIN();
+        return;
+      }
+      if (!currentView()) return;
+      if (result.state === 'completed' && previous) result = {...result,state:'reservation_previous_completed'};
       if (result.state === 'completed') {
         reservationButtons(true);
         showReservationCompleted(action, extra, selected);
         return;
       }
       reservationButtons(result.state === 'accepted');
-      if (result.state === 'relogin') { window.ECOPITA_RELOGIN(); return; }
       if (result.state === 'accepted' || result.state === 'waiting') {
         showError('action_error', '確認中...');
+        return;
+      }
+      var reservationMessages = {
+        reservation_unconfirmed: '予約の変更を受け付けたことを確認できません。もう一度お試しください。',
+        reservation_status_hold: '予約の処理状況を確認できません。もう一度お試しください。',
+        reservation_busy: '同じ予約の操作を処理中です。少し待ってからもう一度お試しください。',
+        reservation_device: 'この端末では予約を変更できません。運営に連絡してください。',
+        reservation_previous_completed: '前の変更は完了しています。もう一度変更する時は、もう一度押してください。',
+        reservation_closed: action === 'set_date' ?
+          '前の変更は取り消されています。運営に確認してから、もう一度押してください。' :
+          '前の変更は取り消されています。もう一度変更する時は、もう一度押してください。',
+        reservation_legacy_ready: '予約を変更できます。もう一度押してください。',
+        reservation_network: '通信エラーが発生しました',
+        legacy_unknown: '送信結果を確認できません。運営に連絡してください。'
+      };
+      if (reservationMessages[result.state]) {
+        showError('action_error', reservationMessages[result.state]);
+        if (result.state === 'reservation_previous_completed') result.acknowledge?.();
         return;
       }
       showError('action_error', result.state === 'denied' ? '送信を受け付けられませんでした。入力内容や権限を確認してください。' :
@@ -356,16 +393,22 @@ async function sendCloudReservation(action, extra, legacyPayload, config, resume
         result.state === 'conflict' ? '入力内容が一致しません。' : result.error || '更新に失敗しました');
     }
     if (reservationPollStop) reservationPollStop();
-    var result = resumeOnly ? await command.readStatus('reservation', payload) : await command.submit({ operation: 'reservation', payload: payload,
+    var result = companyGas ? await command.reservationGas(payload, function() { return sendLegacyReservation(legacyPayload); }) :
+      resumeOnly ? await command.readStatus('reservation', payload) : await command.submit({ operation: 'reservation', payload: payload, caseScope:selected.case_id, closedOptions:{current:currentView},
       allowLegacy: config?.gasFallback?.reserve === true,
       legacy: function() { return sendLegacyReservation(legacyPayload); }
     });
+    if (result.state === 'reservation_use_legacy') return false;
+    previous = result.previous === true;
     display(result);
     if (result.state === 'accepted' || result.state === 'waiting') {
+      var companyView = window.ECOPITA_S4_COMMAND.reservationCompany?.(window.ECOPITA_RESERVATION_SCREEN) ? result : undefined;
       reservationPollStop = window.ECOPITA_S4_COMMAND.poll({
-        read: function() { return command.readStatus('reservation', payload); }, report: display, document: document
+        read: function() { return command.readStatus('reservation', payload, undefined, undefined, companyView); },
+        report: display, document: document
       });
     }
+    return true;
   } finally {
     reservationCloudSending = false;
   }
@@ -381,15 +424,29 @@ async function sendAction(action, extra) {
   }, extra);
 
   if (reservationCloudSending) return;
+  var sentCase = caseData;
+  var sentSession = window.ECOPITA_SESSION;
   reservationButtons(true);
   document.getElementById('action_error').style.display = 'none';
 
   try {
-    var config = window.ECOPITA_S4_SCREENS;
+    var companyConfig = window.ECOPITA_RESERVATION_SCREEN;
+    var config = companyConfig || window.ECOPITA_S4_SCREENS;
     var commandApi = window.ECOPITA_S4_COMMAND;
+    var companyGroup = companyConfig && commandApi?.reservationCompany?.(companyConfig);
+    if (companyConfig?.reserve === 'cloud' && !companyGroup) throw new Error('command_configuration');
     var route = commandApi?.mode(config, window.ECOPITA_FORM_READ_SITE, window.ECOPITA_SESSION, 'reserve') ??
       (config?.reserve === 'cloud' ? 'unavailable' : 'gas');
     var session = window.ECOPITA_SESSION;
+    if (route === 'gas' && companyGroup && commandApi.reservationSession?.(session, companyGroup) &&
+        typeof reservationClient().hasCompanyReservation === 'function' && typeof reservationClient().reservationGas === 'function') {
+      var companyDraft = Object.assign({case_id: payload.case_id, action: action}, extra);
+      if (await reservationClient().hasCompanyReservation(companyDraft)) {
+        if (caseData.case_id !== companyDraft.case_id) return;
+        if (await sendCloudReservation(action, extra, payload, config, false, true)) return;
+      }
+      if (caseData.case_id !== companyDraft.case_id) return;
+    }
     var scopeIds = [window.ECOPITA_FORM_READ_SITE?.siteSlot, session?.groupId, window.ECOPITA_SITE?.group].filter(Boolean);
     var couldBeMain = !scopeIds.length || scopeIds.includes('main');
     if (route === 'gas' && couldBeMain && mayHaveMainReservation(commandApi, session)) {
@@ -412,14 +469,16 @@ async function sendAction(action, extra) {
       return;
     }
     var r = await sendLegacyReservation(payload);
+    if (window.ECOPITA_SESSION !== sentSession) return;
     if (!r.ok) {
-      showError('action_error', r.error || '更新に失敗しました');
+      if (caseData === sentCase) showError('action_error', r.error || '更新に失敗しました');
       document.querySelectorAll('.btn').forEach(function(b) { b.disabled = false; });
       return;
     }
-    showReservationCompleted(action, extra, caseData);
+    showReservationCompleted(action, extra, sentCase);
   } catch(e) {
-    showError('action_error', '通信エラーが発生しました');
+    if (window.ECOPITA_SESSION !== sentSession) return;
+    if (caseData === sentCase) showError('action_error', '通信エラーが発生しました');
     document.querySelectorAll('.btn').forEach(function(b) { b.disabled = false; });
   }
 }

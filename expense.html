@@ -109,8 +109,8 @@ input[type=text]:focus,input[type=number]:focus{outline:none;border-color:#378AD
 </style>
 <script src="./shared-gas-call.js?v=20260914-read-v1"></script>
 <script src="./shared-screen-latency.js?v=20260930-gap-v1"></script>
-<script src="./s4-screen-command.js"></script>
-<script src="./expense-photo.js"></script>
+<script src="./s4-screen-command.js?v=20261217-2030"></script>
+<script src="./expense-photo.js?v=20261217-2030"></script>
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-read-wiring.js"></script>
 </head>
@@ -208,8 +208,9 @@ input[type=text]:focus,input[type=number]:focus{outline:none;border-color:#378AD
         </div>
       </div>
 
+      <div id="expense_closed_notice" class="error-msg" role="status" hidden></div>
       <button class="btn-primary" id="submit-btn" onclick="submitExpense()">申請する</button>
-      <div id="submit-error" class="error-msg" style="margin-top:8px"></div>
+      <div id="submit-error" class="error-msg" role="status" style="margin-top:8px"></div>
       <dialog id="expense-duplicate-dialog" aria-labelledby="expense-duplicate-question">
         <form method="dialog">
           <p id="expense-duplicate-question">同じ額の経費がもう出ています。別の経費ですか？</p>
@@ -658,13 +659,7 @@ function fmt(n) { var v = Math.floor(n || 0); return v < 0 ? '-¥' + Math.abs(v)
 function showErr(id, msg) { var el = document.getElementById(id); el.textContent = msg; el.classList.remove('hidden'); }
 function hideErr(id) { var el = document.getElementById(id); el.textContent = ''; el.classList.add('hidden'); }
 function buildReceiptLabel(idx) {
-  var slipType = String((selectedContract && selectedContract.slip_type) || 'unknown');
-  var caseId = String((selectedContract && selectedContract.case_id) || buildCaseId() || 'unknown_case');
-  var uriageRow = String((selectedContract && selectedContract.uriage_row) || '0');
-  if (slipType === 'paper') return 'receipt_paper_' + caseId + '_' + uriageRow + '_' + (idx + 1);
-  if (slipType === 'unknown') return 'receipt_unknown_' + caseId + '_' + uriageRow + '_' + (idx + 1);
-  if (selectedContract && selectedContract.contract_id) return 'receipt_' + selectedContract.contract_id + '_' + (idx + 1);
-  return 'receipt_electronic_' + caseId + '_' + uriageRow + '_' + (idx + 1);
+  return 'receipt_' + (idx + 1);
 }
 
 function searchCase() {
@@ -737,6 +732,7 @@ function selectContract(c, el) {
   }
   document.getElementById('expense-section').style.display = 'block';
   document.getElementById('expense-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  void checkClosedExpenseOnOpen(c);
 }
 
 function isHcExpenseContract(contract) {
@@ -1055,31 +1051,69 @@ function onFileChange(id, input) {
   reader.readAsDataURL(file);
 }
 
+var expensePhotoPreparingText='写真を確認しています。まだ申請していません。写真の確認が終わったら、申請するを押してください。';
+var expensePhotoReselectText='領収書の写真を付け直してください。';
+var expensePhotoUnconfirmedText='写真の仕上がりを確認できません。写真を付け直す前に運営へご確認ください。';
+
 function startExpenseCloudPhoto_(id,item,contract,generation) {
   var caseId=String(contract.case_id || buildCaseId()), salesRecordId=String(contract.sales_record_id || '');
-  if (!window.ECOPITA_EXPENSE_PHOTO || window.ECOPITA_FORM_READ_SITE?.siteSlot!=='main' ||
-      window.ECOPITA_SESSION?.groupId!=='main' || !caseId || !salesRecordId) return;
-  var client=window.ECOPITA_EXPENSE_PHOTO.create({baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl,
+  var group=expenseScreenGroup(), session=window.ECOPITA_SESSION;
+  if (!window.ECOPITA_EXPENSE_PHOTO || !group || !caseId || !salesRecordId || expenseWriteRoute()!=='cloud') return;
+  var client=window.ECOPITA_EXPENSE_PHOTO.create({baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl,groupId:group,
+    getGroup:function(current){return window.ECOPITA_S4_COMMAND.screenGroup(window.ECOPITA_FORM_READ_SITE,current);},
     fetch:window.fetch.bind(window),crypto:window.crypto,getSession:function(){return window.ECOPITA_SESSION;}});
   var state=client.select({caseId:caseId,salesRecordId:salesRecordId,slot:Number(id)-1,
     label:buildReceiptLabel(Number(id)-1),base64:item.dataUrl,mime:item.mime});
   item.cloudPhoto=state;
+  item.cloudPhotoDenied=null;
+  var retryTimer, checking=false;
   function isCurrent() {
     return bodyItemData[id]===item && item.fileGeneration===generation && item.cloudPhoto===state &&
       selectedContract===contract && String(contract.case_id || buildCaseId())===caseId &&
-      String(contract.sales_record_id || '')===salesRecordId && window.ECOPITA_SESSION?.staffId===state.staffId &&
+      String(contract.sales_record_id || '')===salesRecordId && window.ECOPITA_SESSION===session && expenseScreenGroup()===group &&
       expenseWriteRoute()==='cloud';
   }
   async function check() {
+    if (checking || !isCurrent()) return;
+    clearTimeout(retryTimer);
+    checking=true;
+    var receiptId;
+    try { receiptId=await client.advance(state,isCurrent); }
+    finally { checking=false; }
     if (!isCurrent()) return;
-    var receiptId=await client.advance(state,isCurrent);
-    if (!isCurrent()) return;
-    if (receiptId) { item.receiptId=receiptId; hideErr('item-error-'+id); return; }
-    showErr('item-error-'+id,'確認中...');
-    if (state.ticket && Date.now()<state.until) setTimeout(check,60_000);
+    if (receiptId?.state==='rm_forbidden') {
+      deleteFile(id);
+      item.preupload=null;
+      item.cloudPhotoDenied={contract:contract,session:session,group:group};
+      document.getElementById('body-file-area-'+id).querySelectorAll('input[type=file]').forEach(function(input){input.value='';});
+      showErr('item-error-'+id,'RM案件を使用する権限がありません');
+      return;
+    }
+    if (receiptId?.state==='photo_reselect'||receiptId?.state==='photo_unconfirmed') {
+      showErr('item-error-'+id,receiptId.state==='photo_reselect'?expensePhotoReselectText:expensePhotoUnconfirmedText);
+      return;
+    }
+    if (receiptId) {
+      item.receiptId=receiptId; hideErr('item-error-'+id);
+      var notice=document.getElementById('submit-error');
+      if (notice.textContent===expensePhotoPreparingText && Object.values(bodyItemData).every(function(selected){
+        return !selected.cloudPhoto || selected.receiptId;
+      })) notice.textContent='';
+      return;
+    }
+    var retry=Date.now()<state.until && (state.ticket || state.stageAttempts<3);
+    showErr('item-error-'+id,retry ? '確認中...' : state.ticket?expensePhotoUnconfirmedText:expensePhotoReselectText);
+    if (retry) retryTimer=setTimeout(check,60_000);
   }
   item.retryCloudPhoto=check;
+  showErr('item-error-'+id,'確認中...');
   void check();
+}
+
+function expensePhotoRmDenied_(item,contract) {
+  var proof=item?.cloudPhotoDenied;
+  return expenseWriteRoute()==='cloud' && proof && proof.contract===contract && proof.session===window.ECOPITA_SESSION &&
+    proof.group===expenseScreenGroup();
 }
 
 function changeFile(id) { document.getElementById('change-input-' + id).click(); }
@@ -1129,13 +1163,30 @@ function validate() {
     var activeItems = getActiveBodyItems();
     if (activeItems.length === 0) { showErr('body-error', isHc ? 'リフォーム器具代の金額を1件以上入力してください' : '本体代の金額を1件以上入力してください'); return false; }
     for (var i = 0; i < activeItems.length; i++) {
-      if (!activeItems[i].data.dataUrl) { showErr('item-error-' + activeItems[i].id, '領収書を添付してください'); return false; }
+      if (expensePhotoRmDenied_(activeItems[i].data,selectedContract)) {
+        showErr('item-error-'+activeItems[i].id,'RM案件を使用する権限がありません');
+        return false;
+      }
+      if (!activeItems[i].data.dataUrl) { showErr('item-error-'+activeItems[i].id, '領収書を添付してください'); return false; }
       if (!isHc && !validAirconUnits(activeItems[i].data)) { showErr('item-error-' + activeItems[i].id, airconCatalog.status === 'error' ? AIRCON_LOAD_ERROR : '各エアコンの区分・メーカー・型番を一覧から選んでください。型番の一覧を読めない場合は、少し待ってから「本体代」を付け直してください'); return false; }
     }
   }
   return true;
 }
 var expenseCommand, expensePollStop;
+var expenseCloudView;
+var expensePostedHere = new Set(), expensePreviousShown = new Set(), expenseScreenLocks = new Set();
+var expenseLastOperation = new Map();
+var expenseLockDatabase;
+
+function expenseScreenGroup() {
+  var site = window.ECOPITA_FORM_READ_SITE, session = window.ECOPITA_SESSION;
+  return window.ECOPITA_S4_COMMAND?.screenGroup?.(site,session) ||
+    (site?.siteSlot === 'main' && session?.groupId === 'main' ? 'main' : null);
+}
+function expenseScreenActor(session,group) {
+  return group === 'main' ? String(session.staffId) : group + ':' + session.staffId;
+}
 
 function expenseWriteRoute() {
   var api = window.ECOPITA_S4_COMMAND, config = window.ECOPITA_S4_SCREENS;
@@ -1146,15 +1197,189 @@ function expenseWriteRoute() {
 function expenseMayPreupload() {
   try {
     return expenseWriteRoute() === 'gas' && !window.ECOPITA_S4_COMMAND?.hasPending(window.localStorage,
-      window.ECOPITA_SESSION,'expense');
+      window.ECOPITA_SESSION,'expense',window.ECOPITA_FORM_READ_SITE);
   } catch (_) { return false; }
 }
 
-function expenseClient() {
-  if (!expenseCommand) expenseCommand = window.ECOPITA_S4_COMMAND.create({baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl,
+function createExpenseClient(fetch) {
+  return window.ECOPITA_S4_COMMAND.create({baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl,
     getSession:function() { return window.ECOPITA_SESSION; }, storage:window.localStorage,
-    fetch:window.fetch.bind(window), crypto:window.crypto, locks:navigator.locks});
+    fetch:fetch, crypto:window.crypto, locks:navigator.locks, screenSite:window.ECOPITA_FORM_READ_SITE});
+}
+
+var expenseClosedOpening;
+var expenseTerminatedMessage = '前の経費申請は運営が終わらせました。もう一度出す時は、もう一度押してください。';
+function expenseCaseScope(contract) {
+  return JSON.stringify([contract.case_id || buildCaseId(), String(contract.contract_id || '')]);
+}
+function showExpenseClosedNotice(message) {
+  var notice = document.getElementById('expense_closed_notice');
+  notice.textContent = message;
+  notice.hidden = !message;
+}
+function checkClosedExpenseOnOpen(contract) {
+  showExpenseClosedNotice('');
+  var group = expenseScreenGroup();
+  if (!group || !window.ECOPITA_S4_COMMAND?.hasPending(window.localStorage,window.ECOPITA_SESSION,'expense',window.ECOPITA_FORM_READ_SITE)) return;
+  var session = window.ECOPITA_SESSION, view = expenseCloudView;
+  function current() {
+    return selectedContract === contract && window.ECOPITA_SESSION === session && expenseCloudView === view;
+  }
+  var check = Promise.resolve().then(async function() {
+    var result = await expenseClient().readClosedOnOpen('expense',expenseCaseScope(contract),{
+      current:current,rememberTermination:function(digest) {
+        return rememberExpenseTermination(expenseScreenActor(session,group),digest);
+      },rememberCompletion:function(digest,id,settled) {
+        if (!saveMainExpenseCompletion(expenseScreenActor(session,group),digest,id,settled)) return false;
+        expensePreviousShown.add(id);
+        return true;
+      }
+    });
+    if (!current()) return;
+    var notice = document.getElementById('submit-error');
+    if (result.state === 'previous_terminated') showExpenseClosedNotice(expenseTerminatedMessage);
+    if (result.state === 'manual') notice.textContent = '運営に連絡してください。';
+    if (result.state === 'closed_completed') showExpenseClosedNotice('前の経費申請は届いています。');
+    return result;
+  }).catch(function() {}).finally(function() { if (expenseClosedOpening === check) expenseClosedOpening = null; });
+  expenseClosedOpening = check;
+}
+
+function expenseClient() {
+  if (!expenseCommand) expenseCommand = createExpenseClient(window.fetch.bind(window));
   return expenseCommand;
+}
+
+async function expenseStorageLock(key, run, waiting) {
+  // Older webviews may have IndexedDB without Web Locks. The readwrite
+  // transaction makes the lease check and claim atomic between those tabs.
+  if (!expenseLockDatabase) expenseLockDatabase = new Promise(function(resolve, reject) {
+    var open = window.indexedDB.open('ecopita_expense_screen',1);
+    open.onupgradeneeded = function() { open.result.createObjectStore('locks'); };
+    open.onsuccess = function() { resolve(open.result); };
+    open.onerror = open.onblocked = function() { reject(Error('expense_lock_storage')); };
+  });
+  var db = await expenseLockDatabase, owner = window.crypto.randomUUID();
+  function change(release) {
+    return new Promise(function(resolve,reject) {
+      var tx = db.transaction('locks','readwrite'), store = tx.objectStore('locks');
+      var read = store.get(key), acquired = false;
+      read.onsuccess = function() {
+        var lease = read.result;
+        if (release) {
+          if (lease?.owner === owner) store.delete(key);
+        } else if (!lease || lease.until <= Date.now()) {
+          store.put({owner:owner,until:Date.now()+60000},key);
+          acquired = true;
+        }
+      };
+      tx.oncomplete = function() { resolve(acquired); };
+      tx.onabort = function() { reject(Error('expense_lock_storage')); };
+    });
+  }
+  if (!await change(false)) return waiting;
+  try { return await run(); }
+  finally { try { await change(true); } catch (_) {} }
+}
+
+function saveMainExpenseReceipt(actor,receipt) {
+  var key = 'ecopita_expense_screen_completion:' + actor;
+  try {
+    var list = JSON.parse(window.localStorage.getItem(key) || '[]');
+    var saved = (Array.isArray(list) ? list : []).filter(function(row) { return row?.digest !== receipt.digest; }).slice(0,7);
+    saved.unshift(receipt);
+    window.localStorage.setItem(key,JSON.stringify(saved));
+    return true;
+  } catch (_) { return false; }
+}
+
+function saveMainExpenseCompletion(actor,digest,id,settled) {
+  return saveMainExpenseReceipt(actor,{digest:digest,id:id,settled:settled,at:Date.now()});
+}
+function rememberExpenseTermination(actor,digest) {
+  var noticeId = window.crypto.randomUUID();
+  if (!saveMainExpenseReceipt(actor,{digest:digest,id:noticeId,terminated:true})) return false;
+  expensePreviousShown.add(noticeId);
+  return true;
+}
+
+async function mainExpenseSubmission(identity) {
+  var session = window.ECOPITA_SESSION;
+  var group = expenseScreenGroup();
+  if (!group || !/^\d{4}$/.test(String(session.staffId))) return null;
+  var actor = expenseScreenActor(session,group), token = session.token;
+  var bytes = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(identity)));
+  var digest = Array.from(new Uint8Array(bytes), function(n) { return n.toString(16).padStart(2,'0'); }).join('');
+  var receiptKey = 'ecopita_expense_screen_completion:' + actor;
+  var lockKey = receiptKey + ':' + digest;
+  var postedHere = expensePostedHere, previousShown = expensePreviousShown, lastOperation = expenseLastOperation;
+  var idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+  function current() {
+    var actual = window.ECOPITA_SESSION;
+    return expenseScreenGroup() === group && expenseScreenActor(actual,group) === actor && actual.token === token;
+  }
+  function completions() {
+    var saved = JSON.parse(window.localStorage.getItem(receiptKey) || '[]');
+    return Array.isArray(saved) ? saved : [];
+  }
+  function recentCompletion() {
+    // The command client removes its pending record on completion. Keep one
+    // bounded receipt list so a concurrent tab can still show that result.
+    try {
+      var saved = completions().find(function(row) { return row?.digest === digest; });
+      if (saved?.terminated === true && idPattern.test(saved.id))
+        return {state:'previous_terminated',expenseOperationId:saved.id};
+      var age = Date.now() - saved?.at;
+      if (saved?.digest === digest && idPattern.test(saved.id) && typeof saved.settled === 'boolean' &&
+          (lastOperation.get(lockKey) === saved.id || age >= 0 && age < 60000))
+        return {state:'completed',settled:saved.settled,expenseOperationId:saved.id};
+    } catch (_) {}
+    return null;
+  }
+  return {
+    current:current,
+    async run(action, allowNew, recheck) {
+      var waiting = {state:'waiting'};
+      if (expenseScreenLocks.has(lockKey)) return waiting;
+      expenseScreenLocks.add(lockKey);
+      async function run() {
+        if (!current()) return {state:'relogin'};
+        var operationId;
+        var client = createExpenseClient(function(url, init) {
+          operationId = init.method === 'POST' ? JSON.parse(init.body).operationId : new URL(url).pathname.split('/').pop();
+          if (current() && idPattern.test(operationId)) {
+            lastOperation.set(lockKey,operationId);
+            if (init.method === 'POST') postedHere.add(operationId);
+          }
+          return window.fetch(url,init);
+        });
+        var pending = await client.hasPending('expense',identity);
+        if (!current()) return {state:'relogin'};
+        var completed = pending ? null : recentCompletion();
+        if (completed && (!allowNew || !previousShown.has(completed.expenseOperationId))) return completed;
+        var result = await action(client,pending);
+        if (!current()) return {state:'relogin'};
+        if (recheck && !operationId && pending && result.state === 'blocked') {
+          result = await client.readStatus('expense',identity);
+          if (!current()) return {state:'relogin'};
+        }
+        if (['completed','closed_completed'].includes(result.state) && idPattern.test(operationId)) {
+          if (result.state === 'completed') saveMainExpenseCompletion(actor,digest,operationId,result.settled);
+          return {...result,expenseOperationId:operationId};
+        }
+        if (!operationId && result.state === 'blocked' && pending && !await client.hasPending('expense',identity)) {
+          return recentCompletion() || waiting;
+        }
+        return result;
+      }
+      try {
+        return await (navigator.locks?.request ? navigator.locks.request(lockKey,{ifAvailable:true},function(lock) {
+          return lock ? run() : waiting;
+        }) : expenseStorageLock(lockKey,run,waiting));
+      } catch (_) { return {state:'blocked'}; }
+      finally { expenseScreenLocks.delete(lockKey); }
+    }
+  };
 }
 
 function expenseDraftIdentity(payload, items) {
@@ -1191,6 +1416,11 @@ function showExpenseCompleted(settled) {
 }
 
 async function submitExpenseCloud(route, payload, items, contract, button) {
+  var view = {};
+  expenseCloudView = view;
+  showExpenseClosedNotice('');
+  var mainSubmission;
+  if (expensePollStop) expensePollStop();
   function confirmDuplicate() {
     var dialog = document.getElementById('expense-duplicate-dialog');
     dialog.returnValue = '';
@@ -1200,12 +1430,29 @@ async function submitExpenseCloud(route, payload, items, contract, button) {
     });
   }
   function display(result) {
-    if (selectedContract !== contract) return;
+    if (selectedContract !== contract || expenseCloudView !== view) return;
+    if (mainSubmission && !mainSubmission.current()) return;
     button.disabled = result.state === 'accepted' || result.state === 'completed';
     button.textContent = '申請する';
-    if (result.state === 'completed') { showExpenseCompleted(result.settled); return; }
+    if (result.state === 'completed') {
+      if (!mainSubmission || expensePostedHere.has(result.expenseOperationId)) {
+        showExpenseCompleted(result.settled);
+      } else {
+        if (result.expenseOperationId) expensePreviousShown.add(result.expenseOperationId);
+        button.disabled = false;
+        document.getElementById('submit-error').textContent =
+          '前の申請は完了しています。もう一度申請する時は、もう一度押してください。';
+      }
+      return;
+    }
+    if (result.state === 'closed_completed' || result.state === 'previous_terminated') {
+      if (result.expenseOperationId) expensePreviousShown.add(result.expenseOperationId);
+      showExpenseClosedNotice(result.state === 'closed_completed' ? '前の経費申請は届いています。' : expenseTerminatedMessage);
+      return;
+    }
     if (result.state === 'relogin') { window.ECOPITA_RELOGIN(); return; }
-    document.getElementById('submit-error').textContent = ['denied','blocked'].includes(result.state) ?
+    document.getElementById('submit-error').textContent = result.state==='photo_reselect' ? expensePhotoReselectText : result.state==='rm_forbidden' ? 'RM案件を使用する権限がありません' :
+      ['denied','blocked'].includes(result.state) ?
       '送信を受け付けられませんでした。入力内容や権限を確認してください。' :
       result.state === 'manual' ? '運営に連絡してください。' : result.state === 'terminated' ? '処理は終了しました。' :
       result.state === 'conflict' ? '入力内容が一致しません。' : result.state === 'retry' ? 'もう一度送ってください。' : '確認中...';
@@ -1215,37 +1462,84 @@ async function submitExpenseCloud(route, payload, items, contract, button) {
     var client = expenseClient();
     if (route==='cloud' && items) {
       for (var item of items) {
-        if (!item.data.receiptId && item.data.retryCloudPhoto && !item.data.cloudPhoto?.ticket) await item.data.retryCloudPhoto();
+        if (expensePhotoRmDenied_(item.data,contract)) { display({state:'rm_forbidden'}); return; }
+        if (!item.data.receiptId && item.data.retryCloudPhoto) {
+          void item.data.retryCloudPhoto();
+          var terminal=item.data.cloudPhoto?.terminal?.state;
+          var warning=terminal==='photo_reselect'?expensePhotoReselectText:
+            terminal==='photo_unconfirmed'?expensePhotoUnconfirmedText:expensePhotoPreparingText;
+          button.disabled=false; button.textContent='申請する';
+          document.getElementById('submit-error').textContent=warning; return;
+        }
       }
     }
     var identity = expenseDraftIdentity(payload,items);
     var source = prepareExpenseSource(identity);
-    if (expensePollStop) expensePollStop();
-    var result;
-    if (route === 'status' || await client.hasPending('expense',identity)) {
-      var allowRetry = window.ECOPITA_S4_COMMAND.mode(window.ECOPITA_S4_SCREENS, window.ECOPITA_FORM_READ_SITE,
-        window.ECOPITA_SESSION, 'expense') === 'cloud';
-      result = await client.resumeExpense(identity, allowRetry, source);
-    } else {
-      if (!source || selectedContract !== contract) { display({state:'blocked'}); return; }
-      result = await client.submit({operation:'expense',inputIdentity:identity,payload:source});
+    if (route==='cloud' && source && items?.length>=3 && window.ECOPITA_EXPENSE_PHOTO?.waitForSubmitWindow) {
+      var session=window.ECOPITA_SESSION, group=expenseScreenGroup();
+      var receipts=items.map(function(item){return item.data.receiptId;});
+      await window.ECOPITA_EXPENSE_PHOTO.waitForSubmitWindow();
+      var current=selectedContract===contract && expenseCloudView===view && window.ECOPITA_SESSION===session &&
+        expenseScreenGroup()===group && expenseWriteRoute()==='cloud' &&
+        receipts.every(function(id,index){return items[index].data.receiptId===id;});
+      if (!current || JSON.stringify(expenseDraftIdentity(payload,items))!==JSON.stringify(identity)) {
+        display({state:'waiting'}); return;
+      }
     }
+    mainSubmission = await mainExpenseSubmission(identity);
+    var closedOptions = mainSubmission ? {current:function() {
+      return mainSubmission.current() && selectedContract === contract && expenseCloudView === view;
+    },rememberTermination:function(digest) {
+      return rememberExpenseTermination(expenseScreenActor(window.ECOPITA_SESSION,expenseScreenGroup()),digest);
+    },rememberCompletion:function(digest,id,settled) {
+      return saveMainExpenseCompletion(expenseScreenActor(window.ECOPITA_SESSION,expenseScreenGroup()),digest,id,settled);
+    }} : undefined;
+    var submitOrResume = async function(activeClient,pending) {
+      if (selectedContract !== contract || expenseCloudView !== view) return {state:'waiting'};
+      if (route === 'status' || pending) {
+        if (mainSubmission && !pending) return {state:'waiting'};
+        var allowRetry = window.ECOPITA_S4_COMMAND.mode(window.ECOPITA_S4_SCREENS, window.ECOPITA_FORM_READ_SITE,
+          window.ECOPITA_SESSION, 'expense') === 'cloud';
+        return activeClient.resumeExpense(identity, allowRetry, source, closedOptions);
+      }
+      if (!source) return {state:'blocked'};
+      return activeClient.submit({operation:'expense',inputIdentity:identity,payload:source,caseScope:mainSubmission ? expenseCaseScope(contract) : undefined});
+    };
+    var result = mainSubmission ? await mainSubmission.run(submitOrResume, route === 'cloud') :
+      await submitOrResume(client,route === 'status' || await client.hasPending('expense',identity));
     while (result.state === 'duplicate_warning') {
-      if (!source || selectedContract !== contract) { display({state:'blocked'}); return; }
+      if (!source || selectedContract !== contract || expenseCloudView !== view) { display({state:'blocked'}); return; }
       button.disabled = true;
       if (!await confirmDuplicate()) {
-        await client.dismissExpenseWarning(identity,result.confirmationRef);
+        if (selectedContract !== contract || expenseCloudView !== view) return;
+        if (mainSubmission) {
+          var dismissed = await mainSubmission.run(async function(activeClient) {
+            await activeClient.dismissExpenseWarning(identity,result.confirmationRef);
+            return {state:'dismissed'};
+          },false);
+          if (dismissed.state === 'completed') { display(dismissed); return; }
+        } else await client.dismissExpenseWarning(identity,result.confirmationRef);
+        if (selectedContract !== contract || expenseCloudView !== view) return;
         button.disabled = false;
         button.textContent = '申請する';
         return;
       }
-      if (selectedContract !== contract) return;
-      result = await client.submit({operation:'expense',inputIdentity:identity,payload:source,confirmationRef:result.confirmationRef});
+      if (selectedContract !== contract || expenseCloudView !== view) return;
+      var confirmationRef = result.confirmationRef;
+      function confirmExpense(activeClient) {
+        return activeClient.submit({operation:'expense',inputIdentity:identity,payload:source,confirmationRef:confirmationRef});
+      }
+      result = mainSubmission ? await mainSubmission.run(confirmExpense,false,true) : await confirmExpense(client);
     }
     display(result);
-    if (result.state === 'accepted' || result.state === 'waiting') {
+    if (expenseCloudView === view && selectedContract === contract &&
+        (result.state === 'accepted' || result.state === 'waiting')) {
       expensePollStop = window.ECOPITA_S4_COMMAND.poll({ document:document, report:display,
-        read:function() { return expenseCommand.readStatus('expense', identity); } });
+        read:function() {
+          return mainSubmission ? mainSubmission.run(function(activeClient,pending) {
+            return pending ? activeClient.readStatus('expense',identity) : {state:'waiting'};
+          },false) : client.readStatus('expense',identity);
+        } });
     }
   } catch (_) { display({state:'blocked'}); }
 }
@@ -1253,6 +1547,13 @@ async function submitExpenseCloud(route, payload, items, contract, button) {
 async function submitExpense() {
   var btn = document.getElementById('submit-btn');
   if (btn.disabled) return;
+  var opening = expenseClosedOpening;
+  if (opening) {
+    var openedContract = selectedContract;
+    var closed = await opening;
+    if (selectedContract !== openedContract || btn.disabled ||
+        ['previous_terminated','closed_completed','manual'].includes(closed?.state)) return;
+  }
   document.getElementById('submit-error').textContent = '';
   if (!validate()) return;
   var contract = selectedContract;
@@ -1284,8 +1585,7 @@ async function submitExpense() {
   var writeRoute = expenseWriteRoute();
   var items = bodyChecked ? activeItems : null;
   if (writeRoute !== 'gas') return submitExpenseCloud(writeRoute, payload, items, contract, btn);
-  if (window.ECOPITA_S4_COMMAND && window.ECOPITA_FORM_READ_SITE?.siteSlot === 'main' &&
-      window.ECOPITA_SESSION?.groupId === 'main') {
+  if (window.ECOPITA_S4_COMMAND && expenseScreenGroup()) {
     try {
       var pending = await expenseClient().hasPending('expense',expenseDraftIdentity(payload,items));
       if (selectedContract !== contract || bodyItemData !== submittedBodyItems) {
@@ -1344,6 +1644,9 @@ async function submitExpense() {
     });
 }
 function resetForm() {
+  expenseCloudView = null;
+  if (expensePollStop) expensePollStop();
+  expensePostedHere = new Set(); expensePreviousShown = new Set(); expenseLastOperation = new Map();
   selectedContract = null; bodyItemCount = 0; bodyItemData = {};
   updateExpenseFormKind(false);
   document.getElementById('e_case_num').value = '';

@@ -1022,6 +1022,7 @@ input[type="date"]{width:100%;max-width:100%;box-sizing:border-box;-webkit-appea
       <div style="background:#fff;border-radius:14px;box-shadow:0 2px 8px rgba(0,0,0,.06);padding:18px;border:2px solid #c62828">
         <div style="font-weight:700;color:#c62828;text-align:center;font-size:1.1rem;margin-bottom:14px">📋 送信内容を確認</div>
         <div id="preview_body" style="font-size:.9rem"></div>
+        <div class="hidden" id="report_send_notice" role="status" style="margin-top:16px;padding:12px;background:#fff8e1;border:1px solid #f0d58b;border-radius:8px;font-weight:700;line-height:1.6;overflow-wrap:anywhere"></div>
         <div style="display:flex;gap:10px;margin-top:16px">
           <button class="btn-submit" onclick="hidePreview()" style="flex:1;background:#78909c;color:#fff">戻って修正</button>
           <button class="btn-submit btn-primary" id="btn_confirm_send" onclick="confirmSend()" style="flex:1">送信する</button>
@@ -1044,7 +1045,7 @@ input[type="date"]{width:100%;max-width:100%;box-sizing:border-box;-webkit-appea
 <script src="./shared-screen-latency.js?v=20260930-gap-v1"></script>
 <script src="./write-async-status.js?v=20260930-gap-v1"></script>
 <script src="./shared-consent-photo.js?v=20260924"></script>
-<script src="./s4-screen-command.js"></script>
+<script src="./s4-screen-command.js?v=20261217-2030"></script>
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-read-wiring.js"></script>
 <script>
@@ -1166,8 +1167,8 @@ function reportSavePendingEnvelope_(envelope) {
   return safe;
 }
 
-function reportBusinessSubmissionKey_(payload) {
-  var business = Object.assign({}, payload);
+function reportBusinessSubmissionKey_(payload, photoSafe) {
+  var business = photoSafe || reportWriteRoute()==='cloud' ? reportPendingSafePayload_(payload) : Object.assign({},payload);
   [
     'sessionToken', 'report_submission_at', 'report_submission_token', 'report_submission_case_id',
     'confirm_new_report', 'async_report_id', 'async_uriage_error', 'report_attachment_operation_id'
@@ -1178,11 +1179,17 @@ function reportBusinessSubmissionKey_(payload) {
   });
 }
 
-function reportPreparePendingSubmission_(payload, nowMs, previousSent) {
+function reportPreparePendingSubmission_(payload, nowMs, previousSent, completedToken) {
   var currentMs = Number(nowMs == null ? Date.now() : nowMs);
   var caseId = String((payload && payload.case_id) || '').trim();
   if (!payload || !caseId) return payload;
   var existing = reportReadPendingSubmission_(caseId, currentMs);
+  var completedStamp = reportCompletedCloudStamp_.get(caseId);
+  if (completedToken) {
+    if (!existing || existing.sent || existing.intake_id || existing.payload.report_submission_token !== completedToken) return false;
+    completedStamp = existing.payload.report_submission_at;
+    existing = null;
+  }
   if (previousSent) {
     if (!existing || !existing.sent || existing.intake_id || existing.payload.report_attachment ||
         existing.send_attempt_id !== previousSent.send_attempt_id ||
@@ -1203,7 +1210,7 @@ function reportPreparePendingSubmission_(payload, nowMs, previousSent) {
     var completedAnchor = reportCompletedIntakeAnchorMs_(caseId);
     var anchorMs = Math.max(currentMs, completedAnchor ? completedAnchor + 1000 : 0);
     var stamp = reportSubmissionJstStamp_(anchorMs);
-    if (previousSent && stamp === previousSent.payload.report_submission_at) stamp = reportSubmissionJstStamp_(anchorMs + 1000);
+    if (stamp === completedStamp || previousSent && stamp === previousSent.payload.report_submission_at) stamp = reportSubmissionJstStamp_(anchorMs + 1000);
     payload.report_submission_at = stamp;
     payload.report_submission_token = reportSubmissionUuid_();
   }
@@ -1216,6 +1223,7 @@ function reportPreparePendingSubmission_(payload, nowMs, previousSent) {
     sent: false
   };
   reportSavePendingEnvelope_(envelope);
+  if (completedToken) delete reportStagedPhotoNonceMemory_[completedToken];
   return payload;
 }
 
@@ -1454,14 +1462,16 @@ function reportSyncAttachmentUi_(status) {
     slipPreview.removeAttribute('src');
     document.getElementById('report_slip_photo_status').textContent = '';
     document.getElementById('report_invoice_editor').style.display = 'none';
+    reportCheckPriorOnOpen_(caseId);
   }
   document.getElementById('report_slip_photo_section').classList.toggle('hidden', status !== '完工' || !kankouSubStatus);
   document.getElementById('report_invoice_section').classList.toggle('hidden', status !== '完工（請求書あり）');
   var notice = document.getElementById('report_pending_notice');
   try {
     var pending = caseId && reportReadPendingSubmission_(caseId, Date.now());
-    notice.classList.toggle('hidden', !pending || !pending.sent);
-    notice.textContent = pending && pending.sent ? '前回の送信結果が未確認です。送信ボタンで結果を確認し、必要な場合は前回と同じ内容を再送します。' : '';
+    var priorDone = !pending && reportHasPriorDone_(caseId);
+    notice.classList.toggle('hidden', !priorDone && (!pending || !pending.sent));
+    notice.textContent = priorDone ? reportPriorDoneMessage_ : pending && pending.sent ? '前回の送信結果が未確認です。送信ボタンで結果を確認し、必要な場合は前回と同じ内容を再送します。' : '';
   } catch (e) { notice.classList.remove('hidden'); notice.textContent = e.message; }
   if (status === '完工（請求書あり）') {
     if (caseId && isCleanCaseIdClient_(caseId) && s.candidateState === 'idle') reportLoadInvoiceCandidates_(false);
@@ -1665,6 +1675,12 @@ function reportAttachmentAsyncPayload_(payload, syncResult) {
 // sends estimate_async, or starts a new report.
 var reportSendInFlight_ = false, reportAutoRecoveryQueued_ = false;
 var reportRecoveryPromise_ = null;
+var reportCompletedCloudStamp_ = new Map();
+function reportScreenGroup_() {
+  var site = window.ECOPITA_FORM_READ_SITE, session = window.ECOPITA_SESSION;
+  return (window.ECOPITA_S4_COMMAND?.reportGroup || window.ECOPITA_S4_COMMAND?.screenGroup)?.(site,session) ||
+    (site?.siteSlot === 'main' && session?.groupId === 'main' ? 'main' : null);
+}
 
 function reportSamePendingIdentity_(payload) {
   var current = reportReadPendingSubmission_(payload.case_id, Date.now());
@@ -1765,7 +1781,10 @@ document.addEventListener('visibilitychange', function() {
   reportLastVisibility_ = document.visibilityState;
   if (becameVisible) reportAutoRecoverPending_();
 });
-document.addEventListener('DOMContentLoaded', function() { reportAutoRecoverPending_(); }, {once:true});
+document.addEventListener('DOMContentLoaded', function() {
+  reportAutoRecoverPending_();
+  reportCheckPriorOnOpen_(reportAttachmentCase_());
+}, {once:true});
 }
 
 var REPORT_CASE_OWNER_MISMATCH_MESSAGE_ = 'この案件の担当として登録されていません。運営に連絡してください。';
@@ -2616,6 +2635,7 @@ function syncManualInputs() {
     document.getElementById('h_name').textContent = P.name || '未設定';
   }
   initUI();
+  if (!initialLookupError) reportCheckPriorOnOpen_(reportAttachmentCase_());
 
   if (P.order_type && P.order_type.indexOf('修理') > -1) {
     P.is_repair = true;
@@ -4034,6 +4054,13 @@ function reportWarmAuth_() {
 }
 
 function showSubmitPreview(p, status, showUnconfirmed) {
+  if (window._reportPreviewToken !== p.report_submission_token ||
+      document.getElementById('report_send_notice').textContent !== '確認中...') {
+    reportSendNotice_(reportClosedNotices_.get(p.case_id) || (reportHasPriorDone_(p.case_id) ? reportPriorDoneMessage_ : ''));
+    var confirmButton = document.getElementById('btn_confirm_send');
+    if (confirmButton.textContent === '確認中...') confirmButton.textContent = '送信する';
+  }
+  window._reportPreviewToken = p.report_submission_token;
   var pendingIntake = reportReadPendingSubmission_(p.case_id, Date.now());
   var h = showUnconfirmed ? '<p role="status">前回の送信の結果を確認できなかった内容です</p>' : '';
   var sLabel = status;
@@ -4125,7 +4152,7 @@ function hidePreview() {
   window.scrollTo(0, 0);
 }
 
-function _showRecentReportChoice_(recent, windowMinutes) {
+function _showRecentReportChoice_(recent, windowMinutes, previousCompleted) {
   return new Promise(function(resolve) {
     var old = document.getElementById('recent_report_choice_overlay');
     if (old && old.parentNode) old.parentNode.removeChild(old);
@@ -4145,6 +4172,10 @@ function _showRecentReportChoice_(recent, windowMinutes) {
     var minutes = Number(windowMinutes);
     if (!isFinite(minutes) || minutes <= 0) minutes = 10;
     message.textContent = 'すでに同じ案件・同じ金額の報告が ' + minutes + ' 分以内にあります。別施工の2件目ですか？';
+    if (previousCompleted) {
+      title.textContent = '新しい報告として送る';
+      message.textContent = '前の内容の報告は、もう入っています。これは別の新しい報告ですか？';
+    }
     message.style.cssText = 'margin:0 0 12px;line-height:1.65;';
     var detail = document.createElement('div');
     detail.style.cssText = 'background:#fff8e1;border:1px solid #f0d58b;border-radius:8px;padding:12px;margin-bottom:16px;line-height:1.65;white-space:pre-wrap;';
@@ -4159,6 +4190,7 @@ function _showRecentReportChoice_(recent, windowMinutes) {
     var continueButton = document.createElement('button');
     continueButton.type = 'button';
     continueButton.textContent = 'これは別の施工です（続けて登録）';
+    if (previousCompleted) continueButton.textContent = '新しい報告として送る';
     continueButton.style.cssText = 'padding:13px;border:0;border-radius:8px;background:#1565c0;color:#fff;font-weight:700;font-size:16px;cursor:pointer;';
     var stopButton = document.createElement('button');
     stopButton.type = 'button';
@@ -4174,7 +4206,7 @@ function _showRecentReportChoice_(recent, windowMinutes) {
     buttons.appendChild(stopButton);
     panel.appendChild(title);
     panel.appendChild(message);
-    panel.appendChild(detail);
+    if (!previousCompleted) panel.appendChild(detail);
     panel.appendChild(buttons);
     overlay.appendChild(panel);
     document.body.appendChild(overlay);
@@ -4185,26 +4217,251 @@ function _showRecentReportChoice_(recent, windowMinutes) {
 
 
 var reportCommand, reportPollStop, reportCloudSending = false;
+var reportSentOnPage_ = new Map(), reportPriorChecks_ = new Map(), reportRetiredPreview_;
+var reportClosedPreviewState_, reportClosedNotices_ = new Map(), reportManualOpenChecks_ = new Map();
+var reportTerminatedMessage_ = '前の業務報告は運営が終わらせました。もう一度出す時は、もう一度押してください。';
+var reportClosedCompletedMessage_ = '前の業務報告は届いています。';
+var reportPriorDoneCase_, reportPriorDoneMessage_ = '前の報告は届いています。別の報告の時だけ送ってください。';
+var reportPreviousCompletedMessage_ = '前の報告は完了しています。もう一度報告する時は、もう一度押してください';
+
+// 前の報告の完了を、この端末の再読み込みと別のタブにも知らせる。次の報告を受け付けたら消す。お客様の情報は入れない。
+function reportPriorDoneKey_(caseId) {
+  return 'ecopita_report_prior_done_v1:' + String(window.ECOPITA_SESSION?.staffId || '') + ':' + caseId;
+}
+function reportMarkPriorDone_(caseId) {
+  reportPriorDoneCase_ = caseId;
+  try { localStorage.setItem(reportPriorDoneKey_(caseId),String(Date.now())); } catch (_) {}
+}
+function reportClearPriorDone_(caseId) {
+  if (reportPriorDoneCase_ === caseId) reportPriorDoneCase_ = undefined;
+  try { localStorage.removeItem(reportPriorDoneKey_(caseId)); } catch (_) {}
+}
+function reportHasPriorDone_(caseId) {
+  if (!caseId) return false;
+  if (reportPriorDoneCase_ === caseId) return true;
+  try {
+    var age = Date.now() - Number(localStorage.getItem(reportPriorDoneKey_(caseId)) || NaN);
+    return age <= REPORT_PENDING_MAX_AGE_MS_;
+  } catch (_) { return false; }
+}
+
+function reportIsPriorCloudDraft_(saved, payload) {
+  return !!(saved && !saved.sent && !saved.intake_id && !saved.payload.report_attachment?.photo &&
+    saved.payload.report_submission_token === payload.report_submission_token &&
+    saved.payload.report_submission_at === payload.report_submission_at &&
+    !reportSentOnPage_.has(payload.report_submission_token));
+}
+
+async function reportForgetCompletedCloudDraft_(client,identity,payload,operationId) {
+  var session = window.ECOPITA_SESSION, token = payload.report_submission_token;
+  var saved = reportReadPendingSubmission_(payload.case_id,Date.now());
+  if (!reportIsPriorCloudDraft_(saved,payload) ||
+      !reportClearPendingSubmission_(payload,undefined,undefined,true)) return false;
+  await client.forgetPreviousReport(identity,token,operationId);
+  if (window.ECOPITA_SESSION === session && await client.reportDraftPhase(identity,token) === null) return true;
+  // The command record could not be removed. Keep its unsent receipt if a
+  // sibling tab has not already put a new receipt in the same slot.
+  if (!localStorage.getItem(reportPendingStorageKey_(payload.case_id))) reportSavePendingEnvelope_(saved);
+  return false;
+}
+
+function reportClosedNoticeKey_(payload) {
+  var session = window.ECOPITA_SESSION;
+  var group = reportScreenGroup_();
+  if (!group || !/^\d{4}$/.test(String(session.staffId))) return '';
+  return 'ecopita_report_closed_notice_v1:' + (group === 'main' ? session.staffId : group + ':' + session.staffId) + ':' + payload.case_id;
+}
+
+function reportSharedClosedNotice_(payload) {
+  var key = reportClosedNoticeKey_(payload);
+  if (!key) return null;
+  try {
+    var notice = JSON.parse(localStorage.getItem(key));
+    if (notice?.token === payload.report_submission_token && notice.stamp === payload.report_submission_at &&
+        ['previous_terminated','closed_completed'].includes(notice.state)) return notice;
+  } catch (_) {}
+  return null;
+}
+
+function reportSharedClosedState_(payload) {
+  return reportSharedClosedNotice_(payload)?.state;
+}
+
+function reportPrepareClosedRestart_(payload,state) {
+  if (window._pendingPayload !== payload || reportAttachmentCase_() !== payload.case_id) return {state:'waiting'};
+  var key = reportClosedNoticeKey_(payload);
+  if (!key) return {state:'blocked'};
+  var savedNotice = localStorage.getItem(key);
+  var notice = savedNotice && reportSharedClosedNotice_(payload);
+  if (reportReadPendingSubmission_(payload.case_id,Date.now()) || savedNotice && (!notice || notice.reissued))
+    return {state:'previous_content'};
+  var next = reportPreparePendingSubmission_(Object.assign({},payload),Date.now());
+  try {
+    localStorage.setItem(key,JSON.stringify({token:payload.report_submission_token,stamp:payload.report_submission_at,state:state,reissued:true}));
+  } catch (_) {
+    reportClearPendingSubmission_(next,undefined,undefined,true);
+    return {state:'blocked'};
+  }
+  return {state:'prepared',payload:next};
+}
+
+function reportClosedOptions_(payload,current) {
+  return {current:current,clearReport:function(state) {
+    if (!reportClearPendingSubmission_(payload,undefined,undefined,true)) return false;
+    var key = reportClosedNoticeKey_(payload);
+    if (key) {
+      try {
+        localStorage.setItem(key,JSON.stringify({token:payload.report_submission_token,stamp:payload.report_submission_at,state:state}));
+      } catch (_) { /* The old preview remains blocked in the other tab. */ }
+    }
+    return true;
+  }};
+}
+
+function reportShowClosedResult_(payload, state) {
+  var message = state === 'previous_terminated' ? reportTerminatedMessage_ : reportClosedCompletedMessage_;
+  reportSentOnPage_.delete(payload.report_submission_token);
+  reportCompletedCloudStamp_.set(payload.case_id,payload.report_submission_at);
+  var preview = window._pendingPayload;
+  if (reportSamePreview_(preview,payload)) {
+    reportRetiredPreview_ = preview;
+    reportClosedPreviewState_ = state;
+    var button = document.getElementById('btn_confirm_send');
+    button.disabled = false;
+    button.textContent = '送信する';
+    reportSendNotice_(message);
+  }
+  reportClosedNotices_.set(payload.case_id,message);
+  var notice = document.getElementById('report_pending_notice');
+  notice.classList.remove('hidden');
+  notice.textContent = message;
+}
+
+function reportCheckPriorOnOpen_(caseId) {
+  if (!caseId || reportCloudSending || !reportScreenGroup_() || !window.ECOPITA_S4_COMMAND ||
+      reportPriorChecks_.has(caseId)) return;
+  var session = window.ECOPITA_SESSION;
+  var check = Promise.resolve().then(async function() {
+    var saved = reportReadPendingSubmission_(caseId, Date.now());
+    if (!saved || saved.sent || saved.intake_id) return;
+    var payload = saved.payload, token = payload.report_submission_token;
+    var client = reportCloudClient_(), identity = reportCloudIdentity_(payload);
+    var phase = await client.reportDraftPhase?.(identity,token);
+    if (phase === 'manual' || phase === 'terminated') {
+      if (reportManualOpenChecks_.get(token) === session) return;
+      reportManualOpenChecks_.set(token,session);
+      var current = function() {
+        return window.ECOPITA_SESSION === session && reportAttachmentCase_() === caseId;
+      };
+      var closed = await client.readPreviousReport(identity,token,undefined,reportClosedOptions_(payload,current));
+      if (current() && ['previous_terminated','closed_completed'].includes(closed.state)) reportShowClosedResult_(payload,closed.state);
+      return;
+    }
+    if (phase !== 'accepted' || !reportIsPriorCloudDraft_(saved,payload)) return;
+    var result = await client.readPreviousReport(identity,token);
+    if (result.state !== 'completed' || !result.previousOperationId ||
+        window.ECOPITA_SESSION !== session || reportAttachmentCase_() !== caseId ||
+        !await reportForgetCompletedCloudDraft_(client,identity,payload,result.previousOperationId)) return;
+    if (window.ECOPITA_SESSION !== session || reportAttachmentCase_() !== caseId) return;
+    var preview = window._pendingPayload;
+    reportCompletedCloudStamp_.set(caseId,payload.report_submission_at);
+    if (preview?.report_submission_token === token) reportRetiredPreview_ = preview;
+    reportMarkPriorDone_(caseId);
+    var notice = document.getElementById('report_pending_notice');
+    notice.classList.remove('hidden'); notice.textContent = reportPriorDoneMessage_;
+    if (preview?.case_id === caseId) reportSendNotice_(reportPriorDoneMessage_);
+  }).catch(function() {}).finally(function() { reportPriorChecks_.delete(caseId); });
+  reportPriorChecks_.set(caseId,check);
+  return check;
+}
 
 function reportCloudIdentity_(payload) {
-  return [payload.report_submission_token,reportBusinessSubmissionKey_(payload)];
+  return [payload.report_submission_token,reportBusinessSubmissionKey_(payload,true)];
 }
 
 function reportCloudClient_() {
-  if (!reportCommand) reportCommand = window.ECOPITA_S4_COMMAND.create({baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl,
+  if (!reportCommand) reportCommand = window.ECOPITA_S4_COMMAND.create({baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl, screenSite:window.ECOPITA_FORM_READ_SITE,
     getSession:function() { return window.ECOPITA_SESSION; }, storage:window.localStorage,
-    fetch:window.fetch.bind(window), crypto:window.crypto, locks:navigator.locks});
+    fetch:function(url,init) {
+      if (init?.method === 'POST' && new URL(url).pathname === '/interface/f5/command/report') {
+        var sent = JSON.parse(init.body);
+        reportSentOnPage_.set(sent.clientRequestId,{operationId:sent.operationId,session:window.ECOPITA_SESSION});
+      }
+      return window.fetch(url,init);
+    }, crypto:window.crypto, locks:navigator.locks, indexedDB:window.indexedDB});
   return reportCommand;
 }
 
+// A sibling tab can remove the command record after confirming completion.
+// Use only the operation actually posted by this page, with the same session.
+async function reportReadOwnOperation_(sent) {
+  if (window.ECOPITA_SESSION !== sent.session) return {state:'relogin'};
+  var base = window.ECOPITA_FORM_READ_SITE.baseUrl;
+  var url = new URL('/interface/f5/command/operations/' + encodeURIComponent(sent.operationId),base);
+  try {
+    var response = await window.fetch(url.href,{method:'GET',credentials:'omit',redirect:'error',
+      signal:AbortSignal.timeout(10000),headers:{authorization:'Bearer '+sent.session.token,'x-command-contract':'f5-command-fake-v1'}});
+    if (window.ECOPITA_SESSION !== sent.session || response.status === 401) return {state:'relogin'};
+    var data = await response.json();
+    if (window.ECOPITA_SESSION === sent.session && data.contract === 'f5-command-fake-v1' &&
+        data.operationId === sent.operationId) {
+      if (response.status === 200 && data.state === 'completed') return {state:'completed'};
+      if (response.status === 423 && data.state === 'hold') {
+        if (data.reason === 'manual_required') return {state:'manual'};
+        if (data.reason === 'command_terminated') return {state:'terminated'};
+      }
+    }
+  } catch (_) {}
+  return {state:'waiting'};
+}
+
+function reportSendNotice_(text) {
+  var notice = document.getElementById('report_send_notice');
+  notice.textContent = text || '';
+  notice.classList.toggle('hidden', !text);
+}
+
+function reportSamePreview_(current, payload) {
+  return !!(current && payload && current.case_id === payload.case_id &&
+    current.report_submission_token === payload.report_submission_token &&
+    current.report_submission_at === payload.report_submission_at);
+}
+
 async function reportClearRejectedDraftForEdit_(payload) {
-  if (window.ECOPITA_FORM_READ_SITE?.siteSlot !== 'main' || window.ECOPITA_SESSION?.groupId !== 'main' ||
+  if (!reportScreenGroup_() ||
       !window.ECOPITA_S4_COMMAND) return;
   var earlier = reportReadPendingSubmission_(payload.case_id,Date.now());
   if (!earlier || earlier.sent || earlier.intake_id ||
       reportBusinessSubmissionKey_(earlier.payload) === reportBusinessSubmissionKey_(payload)) return;
   var client = reportCloudClient_(), identity = reportCloudIdentity_(earlier.payload);
-  if (!await client.hasPending('report',identity,earlier.payload.report_submission_token)) return;
+  if (!await client.hasPending('report',identity,earlier.payload.report_submission_token)) {
+    var latest = reportReadPendingSubmission_(payload.case_id,Date.now());
+    if (latest && latest.payload.report_submission_token === earlier.payload.report_submission_token) return;
+    throw new Error('前回の送信結果を確認してください。');
+  }
+  var token = earlier.payload.report_submission_token;
+  var phase = await client.reportDraftPhase?.(identity,token);
+  if (['pending','manual','terminated'].includes(phase)) return;
+  if (['previous_content','accepted'].includes(phase)) {
+    var resolution = phase === 'previous_content' ? {
+      choose: function() { return _showRecentReportChoice_(null,0,true); },
+      replace: function() { return Boolean(reportPreparePendingSubmission_(payload,Date.now(),null,token)); }
+    } : undefined;
+    var result = await client.readPreviousReport?.(identity,token,resolution) || {state:'waiting'};
+    if (result.state === 'new_report') return;
+    if (result.state === 'previous_content') throw new Error('前の内容で受け付けています。内容を直す時は運営に連絡してください。');
+    if (result.state === 'completed' && !result.legacy &&
+        reportClearPendingSubmission_(earlier.payload,undefined,undefined,true)) {
+      await client.forgetPreviousReport?.(identity,token,result.previousOperationId);
+      return;
+    }
+    if (result.state === 'accepted' || result.state === 'manual' || result.state === 'terminated') {
+      throw new Error(result.state === 'accepted' ? '前の報告を処理しています。1 分ほど待って、もう一度押してください。' :
+        result.state === 'manual' ? '前回の報告は処理中または確認が必要です。運営に連絡してください。' : '処理は終了しました。');
+    }
+    if (result.state === 'relogin') window.ECOPITA_RELOGIN?.();
+    throw new Error('前回の送信結果を確認してください。');
+  }
   if (!await client.wasRejected('report',identity)) throw new Error('前回の送信結果を確認してください。');
   if (!reportClearPendingSubmission_(earlier.payload,undefined,undefined,true)) throw new Error('前回の送信結果を確認してください。');
 }
@@ -4233,23 +4490,42 @@ function generalReportSourceBody(payload) {
     var attachment = payload.report_attachment;
     if (attachment.schema !== 1 || !['paper_slip','selected_invoice','auto_invoice'].includes(attachment.mode)) return null;
     report.report_attachment = {schema:attachment.schema,mode:attachment.mode};
+    if (window.ECOPITA_S4_SCREENS?.slip === true) {
+      var staged = reportStagedPhoto_(payload);
+      var nonce = staged && reportStagedNonce_(payload, staged);
+      if (nonce && staged.photo_id === staged.photo_id.toLowerCase() &&
+          typeof staged.sha256 === 'string' && /^[a-f0-9]{64}$/.test(staged.sha256) &&
+          ['image/jpeg','image/png','image/webp'].includes(staged.mime)) {
+        report.report_attachment.photo = {
+          photo_id: staged.photo_id, photo_nonce: nonce, sha256: staged.sha256, mime: staged.mime
+        };
+      }
+    }
   }
   return {reportSource:report};
 }
 
 async function confirmSend() {
-  if (reportSendInFlight_ || reportCloudSending) return;
+  if (reportSendInFlight_ || reportCloudSending ||
+      window._pendingPayload && window._submittedPayload === window._pendingPayload) return;
   var route = reportWriteRoute();
-  if (route === 'gas' && (window.ECOPITA_FORM_READ_SITE?.siteSlot !== 'main' ||
-      window.ECOPITA_SESSION?.groupId !== 'main' || !window.ECOPITA_S4_COMMAND)) return sendGasReport();
+  if (route === 'gas' && (!reportScreenGroup_() || !window.ECOPITA_S4_COMMAND)) return sendGasReport();
+  if (route === 'gas' && reportScreenGroup_() !== 'main' &&
+      !window.ECOPITA_S4_COMMAND.hasPending(window.localStorage,window.ECOPITA_SESSION,'report',window.ECOPITA_FORM_READ_SITE))
+    return sendGasReport();
   reportCloudSending = true;
   var button = document.getElementById('btn_confirm_send'), payload = window._pendingPayload;
   button.disabled = true;
   button.textContent = '送信中...';
+  reportSendNotice_('');
   function display(result) {
-    if (window._pendingPayload !== payload) return;
+    if (!reportSamePreview_(window._pendingPayload,payload) ||
+        reportSamePreview_(window._submittedPayload,payload) ||
+        window._pendingPayload !== payload && (result.legacy || button.textContent === '受付状況を確認')) return;
     button.disabled = result.state === 'accepted' || result.state === 'completed';
-    button.textContent = '送信する';
+    if (button.disabled && !result.legacy && reportSentOnPage_.has(payload.report_submission_token)) reportClearPriorDone_(payload.case_id);
+    button.textContent = result.state === 'accepted' ? '確認中...' : '送信する';
+    reportSendNotice_('');
     if (result.state === 'relogin') {
       if (!window._ecopitaReloginShown && window.ECOPITA_RELOGIN) {
         window._ecopitaReloginShown = true;
@@ -4267,14 +4543,27 @@ async function confirmSend() {
       done.classList.remove('hidden');
       done.style.display = 'flex';
       document.getElementById('done_msg').textContent = '✅ 業務報告を送信しました';
-      window._submittedPayload = payload;
+      window._submittedPayload = window._pendingPayload;
       window.scrollTo(0, 0);
+      return;
+    }
+    if (['previous_terminated','closed_completed'].includes(result.state)) {
+      reportShowClosedResult_(payload,result.state);
       return;
     }
     var notice = document.getElementById('report_pending_notice');
     notice.classList.remove('hidden');
     if (result.state === 'legacy_not_sent') { notice.classList.add('hidden'); return; }
-    notice.textContent = result.state === 'denied' ? REPORT_CASE_OWNER_MISMATCH_MESSAGE_ :
+    if (result.state==='photo_reselect' && payload.report_attachment?.photo && reportAttachmentUi_.caseId===payload.case_id &&
+        reportAttachmentUi_.photo?.photo_id===payload.report_attachment?.photo?.photo_id) {
+      reportAttachmentUi_.photo=null;
+      document.getElementById('report_slip_photo_status').textContent='写真をもう一度選んでください。';
+    }
+    notice.textContent = result.state === 'previous_completed' ? reportPreviousCompletedMessage_ :
+      result.state === 'previous_content' ? '前の内容で受け付けています。内容を直す時は運営に連絡してください。' :
+      result.state === 'photo_reselect' ? '写真をもう一度選んで、送信してください。' :
+      result.state === 'denied' ? REPORT_CASE_OWNER_MISMATCH_MESSAGE_ :
+      result.state === 'restart_unavailable' ? '業務報告の再送を確認できません。ブラウザーを切り替えて、運営に確認してください。' :
       result.state === 'blocked' ? '送信を受け付けられませんでした。入力内容や権限を確認してください。' :
       result.state === 'legacy_rejected' ? result.message :
       result.state === 'legacy_unknown' ? '送信の結果を確認できませんでした。管理者に連絡してください。' :
@@ -4282,30 +4571,95 @@ async function confirmSend() {
       result.state === 'terminated' ? '処理は終了しました。' :
       result.state === 'rejected' ? '入力を確認してもう一度申請してください' :
       result.state === 'conflict' ? '入力内容が一致しません。' : '確認中...';
+    reportSendNotice_(notice.textContent);
   }
   try {
     if (!payload || !['cloud', 'gas'].includes(route)) { display({state:'blocked'}); return; }
+    if (reportRetiredPreview_ === payload) {
+      if (reportClosedPreviewState_) {
+        var restart = await reportCloudClient_().prepareClosedReport(payload.case_id,function() {
+          return reportPrepareClosedRestart_(payload,reportClosedPreviewState_);
+        });
+        if (restart.state !== 'prepared') { display(restart); return; }
+        payload = restart.payload;
+      } else {
+        if (reportReadPendingSubmission_(payload.case_id,Date.now())) { display({state:'previous_content'}); return; }
+        payload = reportPreparePendingSubmission_(Object.assign({},payload),Date.now());
+      }
+      window._pendingPayload = payload;
+      reportRetiredPreview_ = null;
+      reportClosedPreviewState_ = null;
+    }
+    var opening = reportPriorChecks_.get(payload.case_id);
+    if (opening) {
+      await opening;
+      if (window._pendingPayload !== payload) return;
+      if (reportRetiredPreview_ === payload) { display({state:reportClosedPreviewState_ || 'previous_completed'}); return; }
+    }
     var identity = reportCloudIdentity_(payload);
     reportCloudClient_();
-    var pending = await reportCommand.hasPending('report',identity,payload.report_submission_token);
+    var token = payload.report_submission_token;
+    var pending = await reportCommand.hasPending('report',identity,token);
     if (window._pendingPayload !== payload) return;
-    if (route === 'gas' && !pending) return await sendGasReport();
+    if (!pending) {
+      var closedState = reportSharedClosedState_(payload);
+      if (closedState) { display({state:closedState}); return; }
+    }
+    var own = reportSentOnPage_.get(token);
+    if (route === 'gas' && !pending && !own) return await sendGasReport();
     if (reportPollStop) reportPollStop();
     var previous = reportReadPendingSubmission_(payload.case_id, Date.now());
     var canPrepare = !previous?.sent && !previous?.intake_id && !/^(?:CP|EC|HC)-0+$/.test(payload.case_id);
-    function readReportStatus() {
+    var session = window.ECOPITA_SESSION;
+    async function readReportStatus(onPress) {
+      var closedOptions = onPress ? reportClosedOptions_(payload,function() {
+        return window._pendingPayload === payload && window.ECOPITA_SESSION === session &&
+          reportAttachmentCase_() === payload.case_id;
+      }) : undefined;
       var saved = reportReadPendingSubmission_(payload.case_id, Date.now());
-      var exit = canPrepare && !saved?.sent && !saved?.intake_id && window._pendingPayload===payload &&
-        window.ECOPITA_S4_SCREENS?.gasFallback?.estimate===true ? {
-          source:generalReportSourceBody(payload),
-          legacy:function() { return window._pendingPayload===payload ? sendGasReport({windowExit:true}) : {notSent:true}; }
-        } : undefined;
-      return reportCommand.readStatus('report',identity,payload.report_submission_token,exit);
+      if (reportIsPriorCloudDraft_(saved,payload) &&
+          await reportCommand.reportDraftPhase(identity,token) === 'accepted') {
+        var prior = await reportCommand.readPreviousReport(identity,token,undefined,closedOptions);
+        if (prior.state !== 'completed' || !prior.previousOperationId) return prior;
+        if (window._pendingPayload !== payload || window.ECOPITA_SESSION !== session ||
+            reportAttachmentCase_() !== payload.case_id ||
+            !await reportForgetCompletedCloudDraft_(reportCommand,identity,payload,prior.previousOperationId)) return {state:'waiting'};
+        reportRetiredPreview_ = payload;
+        reportCompletedCloudStamp_.set(payload.case_id,payload.report_submission_at);
+        reportMarkPriorDone_(payload.case_id);
+        return {state:'previous_completed'};
+      }
+      var current = window._pendingPayload===payload && window.ECOPITA_SESSION===session;
+      var canRetry = canPrepare && !saved?.sent && !saved?.intake_id && current;
+      var fallback = window.ECOPITA_S4_SCREENS?.gasFallback?.estimate===true;
+      var exit = canRetry && (route==='cloud' || fallback) ? {
+        source:generalReportSourceBody(payload),
+        legacy:fallback ? function() {
+          return window._pendingPayload===payload && window.ECOPITA_SESSION===session
+            ? sendGasReport({windowExit:true}) : {notSent:true};
+        } : undefined
+      } : undefined;
+      var posted = reportSentOnPage_.get(token);
+      if (posted && !await reportCommand.hasPending('report',identity,token)) {
+        var sharedState = reportSharedClosedState_(payload);
+        return sharedState ? {state:sharedState} : reportReadOwnOperation_(posted);
+      }
+      var result = await reportCommand.readStatus('report',identity,token,exit,closedOptions);
+      if (['blocked','waiting'].includes(result.state)) {
+        var shared = reportSharedClosedState_(payload);
+        if ((shared || result.state === 'blocked' && posted) &&
+            !await reportCommand.hasPending('report',identity,token))
+          return shared ? {state:shared} : reportReadOwnOperation_(posted);
+      }
+      return result;
     }
+    reportClosedNotices_.delete(payload.case_id);
     var result;
-    if (pending) {
-      result = await readReportStatus();
+    if (pending || own) {
+      result = await readReportStatus(true);
     } else if (canPrepare) {
+      var durable = JSON.parse(localStorage.getItem(reportPendingStorageKey_(payload.case_id)));
+      if (!reportSamePreview_(durable?.payload,payload)) { display({state:'waiting'}); return; }
       var sourceBody = generalReportSourceBody(payload);
       if (!sourceBody) { display({state:'blocked'}); return; }
       result = await reportCommand.submit({ operation:'report', payload:sourceBody, inputIdentity:identity,
@@ -4331,6 +4685,7 @@ async function sendGasReport(options) {
   if (reportRecoveryPromise_ && await reportRecoveryPromise_) return;
   var btnC = document.getElementById('btn_confirm_send');
   btnC.disabled = true; btnC.textContent = '送信中...';
+  reportSendNotice_('');
   stopWaiting_ = reportSendingWait_();
 
   var payload = window._pendingPayload;
@@ -4422,6 +4777,7 @@ async function sendGasReport(options) {
           var rejectionNotice = document.getElementById('report_pending_notice');
           rejectionNotice.classList.remove('hidden');
           rejectionNotice.textContent = rejectionMessage;
+          reportSendNotice_(rejectionMessage);
           btnC.disabled = false; btnC.textContent = '送信する';
           alert(rejectionMessage);
           return;
@@ -4435,6 +4791,7 @@ async function sendGasReport(options) {
         ? '入力を保持して再送の準備をしました。内容を確認し、もう一度「送信する」を押してください。'
         : '入力と請求書の選択は保持しています。送信結果を確認できないため、同じ内容で再送してください。';
       if (syncResult.reason === 'report_attachment_selected_unavailable') submissionNotice.textContent = 'いまは請求書を選べません。入力はこのまま残っています。少し待ってからもう一度押してください';
+      reportSendNotice_(submissionNotice.textContent);
       btnC.disabled = false; btnC.textContent = '送信する';
       alert(reportStagedPhoto_(payload) ? '送信結果を確認できません。受付状況をご確認ください。' : '送信エラー: ' + (syncResult.error || '送信に失敗しました'));
       return;
