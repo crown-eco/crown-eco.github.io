@@ -196,8 +196,8 @@
     },
     {
       "path": "shared-nav.js",
-      "size": 19326,
-      "sha256": "a53dfb1d4b2106e2d65b1b113fc847cd040651f3c234856a3d8afb520e2dc1d9"
+      "size": 24436,
+      "sha256": "d1f07bb8e42ad7cf782b03d229254f364ce824fc5cf28662c9bfc04206ef79aa"
     },
     {
       "path": "shared-portal-company.js",
@@ -394,9 +394,9 @@
     },
     {
       "path": "shared-nav.js",
-      "source_commit": "b7ce6a0e2fc04997e3b9cce1d6968fbd0111cf4a",
-      "source_sha256": "a53dfb1d4b2106e2d65b1b113fc847cd040651f3c234856a3d8afb520e2dc1d9",
-      "sha256": "a53dfb1d4b2106e2d65b1b113fc847cd040651f3c234856a3d8afb520e2dc1d9"
+      "source_commit": "dca1dab226f4213ae50e0baf591800ba79626555",
+      "source_sha256": "d1f07bb8e42ad7cf782b03d229254f364ce824fc5cf28662c9bfc04206ef79aa",
+      "sha256": "d1f07bb8e42ad7cf782b03d229254f364ce824fc5cf28662c9bfc04206ef79aa"
     },
     {
       "path": "shared-site-config.js",

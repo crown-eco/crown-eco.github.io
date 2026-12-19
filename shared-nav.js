@@ -501,6 +501,108 @@
 
     panel.innerHTML = linksHtml;
 
+    if(window.ECOPITA_S6_BROWSER_BRIDGE==='on' && session) (function(){
+const hex=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+const wire=bytes=>Array.from(bytes,value=>value.toString(16).padStart(2,'0')).join('');
+const kind='ecopita:s6-browser-proof-v1';
+
+function secureOrigin(value){
+  try{return new URL(value).protocol==='https:'&&new URL(value).origin===value;}
+  catch{return false;}
+}
+
+// The caller supplies an already-known peer WindowProxy. This module never
+// discovers another window, asks for a raw peer token, or persists the proof.
+function installBrowserNoncePeer({window,peerWindow,peerOrigin,ownToken,send,side}) {
+  if(!peerWindow||peerWindow===window||!secureOrigin(peerOrigin)||peerOrigin===window.location.origin||
+      typeof ownToken!=='function'||typeof send!=='function'||!['child','parent'].includes(side))
+    return Object.freeze({start:async()=>false,close(){}});
+  let live=true, used=false;
+  const onMessage=async event=>{
+    if(!live||used||side!=='parent'||event.isTrusted!==true||event.origin!==peerOrigin||event.source!==peerWindow||
+       event.data?.kind!==kind||!hex(event.data.nonce)||!hex(event.data.browserProof)||
+       Object.keys(event.data).sort().join('|')!=='browserProof|kind|nonce')return;
+    try{
+      const token=await ownToken();
+      if(!live||used||!hex(token))return;
+      used=true;
+      await send({phase:'finish',token,peer_origin:peerOrigin,nonce:event.data.nonce,browser_proof:event.data.browserProof});
+    }
+    catch{ /* The existing separate logout path remains. */ }
+  };
+  window.addEventListener('message',onMessage);
+  return Object.freeze({
+    async start(){
+      if(!live||used||side!=='child')return false;
+      used=true;
+      try{
+        const token=await ownToken();
+        if(!live||!hex(token))return false;
+        const secret=wire(window.crypto.getRandomValues(new Uint8Array(32)));
+        const digest=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret));
+        const reply=await send({phase:'begin',token,peer_origin:peerOrigin,browser_hash:wire(new Uint8Array(digest))});
+        if(!live||reply?.ok!==true||!hex(reply.nonce))return false;
+        peerWindow.postMessage({kind,nonce:reply.nonce,browserProof:secret},peerOrigin);
+        return true;
+      }catch{return false;}
+    },
+    close(){live=false;window.removeEventListener('message',onMessage);}
+  });
+}
+
+
+  // 0432: only the registered page pair, with a current local session.
+  const main='https://hg-eco.github.io', btl='https://bethelight-eco.github.io';
+  const gateway='https://plan2-control-68jgmyu8.an.gateway.dev';
+  function current(group,token){
+    try {
+      const s=JSON.parse(localStorage.getItem('ecopita_session'));
+      return window.ECOPITA_S6_BROWSER_BRIDGE==='on' && window.ECOPITA_SITE.group===group &&
+        !window.ECOPITA_SITE_BLOCKED && !window.ECOPITA_LOGOUT_USER?.pending &&
+        window.location.origin===(group==='main'?main:btl) && window.ECOPITA_SITE.baseUrl===window.location.origin &&
+        (group==='main'?window.ECOPITA_LOGIN_CLOUD_URL:window.ECOPITA_COMPANY_LOGIN_CLOUD_URL)===gateway+'/v1/login' &&
+        hex(token) && s?.token===token && s.staffId && (!s.expiresAt||Date.now()<s.expiresAt) &&
+        (!window.ECOPITA_SESSION||window.ECOPITA_SESSION.token===token);
+    }catch{return false;}
+  }
+  async function post(group,token,body){
+    if(!current(group,token)||body.token!==token)return null;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),2200);
+    try {
+      const res=await fetch(gateway+'/v1/logout/bridge',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+        credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal,
+        body:JSON.stringify(body)});
+      if(res.status!==200)return null;
+      const result=await res.json();
+      return current(group,token)?result:null;
+    }finally{clearTimeout(timer);}
+  }
+
+      const token=session.token;
+      if(!current('main',token))return;
+      const link=document.createElement('button');
+      link.type='button';
+      link.className='ecopita-nav-link';
+      link.textContent='btl にログイン（別のウィンドウ）';
+      link.addEventListener('click',function(e){
+        if(e.isTrusted!==true||!current('main',token))return;
+        const child=window.open(btl+'/login.html','_blank');
+        if(!child||child.closed)return;
+        const peer=installBrowserNoncePeer({window,peerWindow:child,peerOrigin:btl,side:'parent',
+          ownToken:()=>current('main',token)?token:null,
+          send:async body=>{try{return await post('main',token,body);}finally{closePeer();}}});
+        const expiry=setTimeout(closePeer,10*60*1000);
+        function closePeer(){
+          peer.close();
+          clearTimeout(expiry);
+          window.removeEventListener('pagehide',closePeer);
+        }
+        window.addEventListener('pagehide',closePeer,{once:true});
+      });
+      panel.insertBefore(link,panel.querySelector('.ecopita-nav-divider'));
+    })();
+
     document.body.appendChild(trigger);
     document.body.appendChild(overlay);
     document.body.appendChild(panel);
