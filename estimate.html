@@ -4379,8 +4379,20 @@ function reportCloudIdentity_(payload) {
   return [payload.report_submission_token,reportBusinessSubmissionKey_(payload,true)];
 }
 
+async function chooseRecentReport_(recent, minutes, snapshot) {
+  var session=window.ECOPITA_SESSION, preview=window._pendingPayload;
+  function live() {
+    return preview && window.ECOPITA_SESSION===session && window._pendingPayload===preview &&
+      reportWriteRoute()==='cloud' && JSON.stringify(generalReportSourceBody(preview))===snapshot;
+  }
+  if (!live()) return;
+  var answer=await _showRecentReportChoice_(recent,minutes);
+  if (!live()) return;
+  return answer==='continue' ? 'continue' : 'cancel';
+}
+
 function reportCloudClient_() {
-  if (!reportCommand) reportCommand = window.ECOPITA_S4_COMMAND.create({baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl, screenSite:window.ECOPITA_FORM_READ_SITE,
+  if (!reportCommand) reportCommand = window.ECOPITA_S4_COMMAND.create({chooseRecentReport:chooseRecentReport_,baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl, screenSite:window.ECOPITA_FORM_READ_SITE,
     getSession:function() { return window.ECOPITA_SESSION; }, storage:window.localStorage,
     fetch:function(url,init) {
       if (init?.method === 'POST' && new URL(url).pathname === '/interface/f5/command/report') {
@@ -4441,7 +4453,7 @@ async function reportClearRejectedDraftForEdit_(payload) {
   }
   var token = earlier.payload.report_submission_token;
   var phase = await client.reportDraftPhase?.(identity,token);
-  if (['pending','manual','terminated'].includes(phase)) return;
+  if (['pending','manual','terminated','recent_cancelled'].includes(phase)) return;
   if (['previous_content','accepted'].includes(phase)) {
     var resolution = phase === 'previous_content' ? {
       choose: function() { return _showRecentReportChoice_(null,0,true); },
@@ -4522,6 +4534,13 @@ async function confirmSend() {
     if (!reportSamePreview_(window._pendingPayload,payload) ||
         reportSamePreview_(window._submittedPayload,payload) ||
         window._pendingPayload !== payload && (result.legacy || button.textContent === '受付状況を確認')) return;
+    if (result.state==='recent_cancelled') {
+      reportSentOnPage_.delete(payload.report_submission_token);
+      button.disabled=false;
+      button.textContent='送信する';
+      reportSendNotice_('');
+      return;
+    }
     button.disabled = result.state === 'accepted' || result.state === 'completed';
     if (button.disabled && !result.legacy && reportSentOnPage_.has(payload.report_submission_token)) reportClearPriorDone_(payload.case_id);
     button.textContent = result.state === 'accepted' ? '確認中...' : '送信する';
@@ -4634,6 +4653,13 @@ async function confirmSend() {
       var fallback = window.ECOPITA_S4_SCREENS?.gasFallback?.estimate===true;
       var exit = canRetry && (route==='cloud' || fallback) ? {
         source:generalReportSourceBody(payload),
+        retryCancelled:onPress===true && route==='cloud' ? function() {
+          var latest=reportReadPendingSubmission_(payload.case_id,Date.now());
+          return window._pendingPayload===payload && window.ECOPITA_SESSION===session &&
+            reportWriteRoute()==='cloud' && reportSamePreview_(latest?.payload,payload) &&
+            !latest.sent && !latest.intake_id &&
+            reportBusinessSubmissionKey_(latest.payload,true)===reportBusinessSubmissionKey_(payload,true);
+        } : undefined,
         legacy:fallback ? function() {
           return window._pendingPayload===payload && window.ECOPITA_SESSION===session
             ? sendGasReport({windowExit:true}) : {notSent:true};
