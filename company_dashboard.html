@@ -697,7 +697,7 @@ function renderGroupControls_() {
 }
 
 function groupRankingTotals_(rows) {
-  var total = {juchu_count:0,loss_count:0,uriage_count:0,uriage_amount:0,ad_cost:0,lost_count:0,yoyaku_count:0,hold_count:0,lost_breakdown:{lost:0,phone_lost:0,hold:0,yoyaku:0}};
+  var total = {juchu_count:0,loss_count:0,uriage_count:0,uriage_amount:0,ad_cost:0,ad_cost_pending:0,lost_count:0,yoyaku_count:0,hold_count:0,lost_breakdown:{lost:0,phone_lost:0,hold:0,yoyaku:0}};
   rows.forEach(function(row) {
     Object.keys(total).forEach(function(key) { if (key !== 'lost_breakdown') total[key] += Number(row[key] || 0); });
     Object.keys(total.lost_breakdown).forEach(function(key) { total.lost_breakdown[key] += Number(row.lost_breakdown && row.lost_breakdown[key] || 0); });
@@ -712,7 +712,8 @@ function renderGroupKpi_() {
     kpiCard_('受注件数', fmtNumber_(view.juchu_count) + '件'),
     kpiCard_('売上件数', fmtNumber_(view.uriage_count) + '件'),
     kpiCard_('売上金額', fmtMoney_(view.uriage_amount), '税込' + (Number(k.co_fee) ? ' / CO 差額' + suffix + ' ' + (Number(k.co_fee) > 0 ? '−' : '+') + fmtMoney_(Math.abs(Number(k.co_fee))) : ''), false, true),
-    kpiCard_('広告費', fmtMoney_(view.ad_cost)),
+    // 差し戻し確認中の分も広告費に入れ、その額を「うち」で見せる（2026-12-20 麗香）。
+    kpiCard_('広告費', fmtMoney_(view.ad_cost), Number(view.ad_cost_pending) ? 'うち差し戻し確認中 ' + fmtMoney_(view.ad_cost_pending) : ''),
     kpiCard_('経費' + suffix, fmtMoney_(k.keihi)),
     kpiCard_((STATE.group&&STATE.group.royalty_label||'ロイヤリティ') + suffix, fmtMoney_(k.royalty_yoshida)),
     kpiCard_('手残り' + suffix, fmtMoney_(k.tenokori), '', true)

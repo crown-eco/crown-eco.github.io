@@ -31,8 +31,8 @@
     },
     {
       "path": "company_dashboard.html",
-      "size": 94113,
-      "sha256": "f250a845fc8c1b7d81ed28dae527df10fe06d42fd576be124d9ebc82c163cc9c"
+      "size": 94354,
+      "sha256": "416beb486d32dda526c2199b6b367c24e32c3ac8955c64612834d5c40b231826"
     },
     {
       "path": "company-dashboard-f5.js",
@@ -250,9 +250,9 @@
     },
     {
       "path": "company_dashboard.html",
-      "source_commit": "ca43b63624e0644b1d0444f25a6205499250f2c0",
-      "source_sha256": "f250a845fc8c1b7d81ed28dae527df10fe06d42fd576be124d9ebc82c163cc9c",
-      "sha256": "f250a845fc8c1b7d81ed28dae527df10fe06d42fd576be124d9ebc82c163cc9c"
+      "source_commit": "d66f6b60c99efd4543022c519a0a5e5a65c5bc48",
+      "source_sha256": "9065471ad9ea3d78ab76d4b01cc854b03593805bd6bdbe8aff648287f8bd32b9",
+      "sha256": "416beb486d32dda526c2199b6b367c24e32c3ac8955c64612834d5c40b231826"
     },
     {
       "path": "company-advconfirm-f5.js",
