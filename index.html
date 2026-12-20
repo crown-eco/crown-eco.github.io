@@ -2504,6 +2504,29 @@ async function doSubmit() {
   const orderPhoto_ = consentAttachOrder_(payload);
   contractId = payload.contract_id;
   const landingBaseline = orderLandingBaseline_(payload.case_id);
+  // A photo already pins its contract in consentAttachOrder_. Keep only a
+  // one-use digest for an unsent, unchanged order without a photo.
+  const legacyFingerprint = async () => {
+    const {contract_id, recaptcha_token, sessionToken, ...fields} = payload;
+    const input = JSON.stringify([window.ECOPITA_SITE?.group, fields]);
+    const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+    return new Uint8Array(digest).join(',');
+  };
+  const retry = consentPhotoState_.legacyRetry;
+  consentPhotoState_.legacyRetry = null;
+  if (retry && !payload.consent_photo) {
+    const session = window.ECOPITA_SESSION;
+    let fingerprint;
+    try { fingerprint = await legacyFingerprint(); } catch (_) {}
+    if (!fingerprint || window.ECOPITA_SESSION !== session) {
+      consentPhotoState_.legacyRetry = retry;
+      btn.disabled = false; btn.textContent = '上記に同意して送信';
+      alert('送信できていません。ログインを確かめてからもう一度送信してください');
+      return;
+    } else if (fingerprint === retry.fingerprint) {
+      contractId = payload.contract_id = retry.contractId;
+    }
+  }
   var cloudOrderResult_, observeOrderAfterGas_;
   var orderCommand_ = window.ECOPITA_ORDER_COMMAND;
   var orderSession_ = window.ECOPITA_SESSION;
@@ -2565,7 +2588,23 @@ async function doSubmit() {
           orderDispatchStarted_ = true;
           let response, reply;
           try { ({response,reply} = await readOrderReply('order', submit, 15000)); } catch (_) {}
-          if (window.ECOPITA_SESSION !== orderSession_) { btn.textContent=orderUnconfirmed_; return; }
+          const legacyStopped = async reason => {
+            try { console.info('order_command_legacy_stop', reason); } catch (_) {}
+            if (!payload.consent_photo) {
+              try { consentPhotoState_.legacyRetry = {contractId:payload.contract_id, fingerprint:await legacyFingerprint()}; } catch (_) {}
+            }
+            btn.disabled = false; btn.textContent = '上記に同意して送信';
+            alert(reason === 'legacy_session_changed' || window.ECOPITA_SESSION !== orderSession_
+              ? '送信できていません。ログインを確かめてからもう一度送信してください'
+              : '送信できていません。もう一度『上記に同意して送信』を押してください');
+          };
+          if (window.ECOPITA_SESSION !== orderSession_) {
+            if (response?.ok && reply?.contract === 'f5-command-fake-v1' &&
+                reply.operationId === operationId && reply.state === 'legacy_only') {
+              await legacyStopped('legacy_session_changed'); return;
+            }
+            btn.textContent=orderUnconfirmed_; return;
+          }
           const matchesContract = reply?.contract === 'f5-command-fake-v1';
           const matchingReply = response?.ok && matchesContract && reply.operationId === operationId;
           // An operation ID on an error response may indicate a dispatch.
@@ -2577,13 +2616,24 @@ async function doSubmit() {
           } else if (matchingReply && reply.state === 'legacy_only') {
             if (reply.reason === 'refresh_captcha') {
               payload.recaptcha_token = '';
-              payload.recaptcha_token = await new Promise((resolve,reject) => {
-                window.grecaptcha.ready(() => {
-                  window.grecaptcha.execute(window.RECAPTCHA_SITE_KEY,{action:'order_submit'}).then(resolve,reject);
-                });
-              });
-              if (!payload.recaptcha_token) throw Error('captcha_unavailable');
-              if (window.ECOPITA_SESSION !== orderSession_) { btn.textContent=orderUnconfirmed_; return; }
+              for (let attempt = 0; attempt < 2; attempt++) {
+                let failure = 'legacy_captcha_empty';
+                try {
+                  const token = await new Promise((resolve,reject) => {
+                    window.grecaptcha.ready(() => {
+                      if (window.ECOPITA_SESSION !== orderSession_) return reject();
+                      try { resolve(window.grecaptcha.execute(window.RECAPTCHA_SITE_KEY,{action:'order_submit'})); }
+                      catch (error) { reject(error); }
+                    });
+                  });
+                  if (typeof token === 'string' && token.trim()) payload.recaptcha_token = token;
+                } catch (_) { failure = 'legacy_captcha_reject'; }
+                if (window.ECOPITA_SESSION !== orderSession_) {
+                  await legacyStopped('legacy_session_changed'); return;
+                }
+                if (payload.recaptcha_token) break;
+                if (attempt === 1) { await legacyStopped(failure); return; }
+              }
             }
           } else if (matchingReply && reply.state === 'ready') {
             cloudOrderResult_ = {ok:true};

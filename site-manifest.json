@@ -101,8 +101,8 @@
     },
     {
       "path": "index.html",
-      "size": 186744,
-      "sha256": "437c89f01885b17028a716cffc119753b48404689eb5f67ec9504d0e862a0d9c"
+      "size": 189513,
+      "sha256": "901ef2589ba572fd41ec62df072b74ef6a2b140b7fcd74543c0ac0139e5af784"
     },
     {
       "path": "invoice.html",
@@ -316,9 +316,9 @@
     },
     {
       "path": "index.html",
-      "source_commit": "7eaf2e8f0e3900fc0ccfc364894a76e2d0b92d1c",
-      "source_sha256": "437c89f01885b17028a716cffc119753b48404689eb5f67ec9504d0e862a0d9c",
-      "sha256": "437c89f01885b17028a716cffc119753b48404689eb5f67ec9504d0e862a0d9c"
+      "source_commit": "c77f4f1f6220d992a8b105e437431f0d8c06bdf9",
+      "source_sha256": "8953e4cafb59b8532beaf9c2c41e19d7abebc47147b374446b9eb193a30a17a3",
+      "sha256": "901ef2589ba572fd41ec62df072b74ef6a2b140b7fcd74543c0ac0139e5af784"
     },
     {
       "path": "invoice.html",
