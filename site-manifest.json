@@ -36,13 +36,13 @@
     },
     {
       "path": "company-dashboard-f5.js",
-      "size": 13415,
-      "sha256": "b15c54f5cfc7c1333044c7a394a66032a1a863e18f7ec9e6682d78dbb2a4c99e"
+      "size": 14003,
+      "sha256": "18611deaafc8f5ab112f8b72982b2211479c3915d0a2435d602e10c9978f07e4"
     },
     {
       "path": "dashboard-analytics-core.js",
-      "size": 10078,
-      "sha256": "c68a002d90a645b4d5dd79366778c44e9f7c37393c0a377dd43d0c0ba1d1f11b"
+      "size": 10342,
+      "sha256": "0869fa2772e9fefacd6992e4c107967ad746f5888bdf3559979f051750e3714a"
     },
     {
       "path": "dashboard-analytics.css",
@@ -56,8 +56,8 @@
     },
     {
       "path": "dashboard-group-analytics.js",
-      "size": 27014,
-      "sha256": "da9a92bc4bf3aafa04c5faa80f8c2284bf2a2ba9f618b7b9b42964d42e0a6a19"
+      "size": 27138,
+      "sha256": "d8521851feb0e93d10ea2c5b3819a024104d3e367fa67b97bc373dcc47507b1d"
     },
     {
       "path": "docs.html",
@@ -262,9 +262,15 @@
     },
     {
       "path": "company-dashboard-f5.js",
-      "source_commit": "ca43b63624e0644b1d0444f25a6205499250f2c0",
-      "source_sha256": "b15c54f5cfc7c1333044c7a394a66032a1a863e18f7ec9e6682d78dbb2a4c99e",
-      "sha256": "b15c54f5cfc7c1333044c7a394a66032a1a863e18f7ec9e6682d78dbb2a4c99e"
+      "source_commit": "334d49b116cff7a41be5e074d1d035836ee6a70c",
+      "source_sha256": "18611deaafc8f5ab112f8b72982b2211479c3915d0a2435d602e10c9978f07e4",
+      "sha256": "18611deaafc8f5ab112f8b72982b2211479c3915d0a2435d602e10c9978f07e4"
+    },
+    {
+      "path": "dashboard-analytics-core.js",
+      "source_commit": "334d49b116cff7a41be5e074d1d035836ee6a70c",
+      "source_sha256": "0869fa2772e9fefacd6992e4c107967ad746f5888bdf3559979f051750e3714a",
+      "sha256": "0869fa2772e9fefacd6992e4c107967ad746f5888bdf3559979f051750e3714a"
     },
     {
       "path": "dashboard-analytics.js",
@@ -274,9 +280,9 @@
     },
     {
       "path": "dashboard-group-analytics.js",
-      "source_commit": "ca43b63624e0644b1d0444f25a6205499250f2c0",
-      "source_sha256": "da9a92bc4bf3aafa04c5faa80f8c2284bf2a2ba9f618b7b9b42964d42e0a6a19",
-      "sha256": "da9a92bc4bf3aafa04c5faa80f8c2284bf2a2ba9f618b7b9b42964d42e0a6a19"
+      "source_commit": "334d49b116cff7a41be5e074d1d035836ee6a70c",
+      "source_sha256": "d8521851feb0e93d10ea2c5b3819a024104d3e367fa67b97bc373dcc47507b1d",
+      "sha256": "d8521851feb0e93d10ea2c5b3819a024104d3e367fa67b97bc373dcc47507b1d"
     },
     {
       "path": "document-command.mjs",

@@ -61,8 +61,20 @@
       var keys=['lost','phone_lost','hold','yoyaku'];
       return exact(v,keys) && keys.every(function(k) { return Number.isFinite(v[k]); });
     };
+    // Accept both producer versions while the company dashboard rolls out.
+    var withPending = function(object, fields) {
+      return object && Object.hasOwn(object,'ad_cost_pending') ? fields.concat('ad_cost_pending') : fields;
+    };
     var kpi=['juchu_count','loss_count','uriage_count','uriage_amount','ad_cost','keihi','co_fee','royalty_yoshida','tenokori','lost_count'];
     var amounts=['juchu_count','loss_count','uriage_count','uriage_amount','ad_cost','lost_count','yoyaku_count','hold_count'];
+    var hidden=value?.kpi?.ad_cost===null && value.kpi.ad_cost_pending===null;
+    var numbers = function(item, keys) {
+      if (hidden && (item.ad_cost!==null || item.ad_cost_pending!==null)) return false;
+      return keys.every(function(key) {
+        return hidden && (key==='ad_cost' || key==='ad_cost_pending') || Number.isFinite(item[key]);
+      });
+    };
+    kpi=withPending(value?.kpi,kpi);
     return exact(value,['ok','mode','group','built_at','period','kpi','ranking']) && value.ok===true &&
       value.mode==='group' && Number.isSafeInteger(value.built_at) &&
       exact(value.group,['id','display_name','royalty_label']) && value.group.id===group &&
@@ -70,11 +82,12 @@
       exact(value.period,['type','start','end']) && value.period.type===period.period_type &&
       value.period.start===period.start_date && value.period.end===period.end_date &&
       exact(value.kpi,kpi.concat('lost_breakdown')) && breakdown(value.kpi.lost_breakdown) &&
-      kpi.every(function(key) { return Number.isFinite(value.kpi[key]); }) &&
+      numbers(value.kpi,kpi) &&
       Array.isArray(value.ranking) && value.ranking.every(function(row) {
-        return exact(row,amounts.concat(['staff_id','staff_name','area','lost_breakdown'])) &&
+        var keys=withPending(row,amounts);
+        return exact(row,keys.concat(['staff_id','staff_name','area','lost_breakdown'])) &&
           ['staff_id','staff_name','area'].every(function(key) { return typeof row[key]==='string'; }) &&
-          breakdown(row.lost_breakdown) && amounts.every(function(key) { return Number.isFinite(row[key]); });
+          breakdown(row.lost_breakdown) && numbers(row,keys);
       });
   }
 

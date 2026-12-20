@@ -110,6 +110,8 @@
   function groupResponse(value, id, range) {
     if (!value || value.ok !== true || value.mode !== 'group' || !value.group || value.group.id !== id || !value.period || value.period.start !== range.start || value.period.end !== range.end || !value.kpi || !Array.isArray(value.ranking)) throw new Error('対象グループの集計を確認できませんでした。');
     var kpi = {}; groupFields.forEach(function (field) { kpi[field] = number(value.kpi[field]); });
+    // 差し戻し確認中の広告費（2026-12-20 麗香）。古い応答には無い＝0。推移の足し上げ（groupFields）には入れない。
+    kpi.ad_cost_pending = value.kpi.ad_cost_pending === undefined ? 0 : number(value.kpi.ad_cost_pending);
     return { group: { id: id, display_name: String(value.group.display_name || id) }, range: { start: range.start, end: range.end }, kpi: kpi, ranking: value.ranking.map(function (row) {
       var result = { staff_id: String(row.staff_id || ''), staff_name: String(row.staff_name || ''), area: String(row.area || 'その他') };
       ['uriage_amount','ad_cost','juchu_count','uriage_count'].forEach(function (field) { result[field] = number(row[field]); });
