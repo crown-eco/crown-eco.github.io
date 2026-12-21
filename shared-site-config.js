@@ -580,3 +580,6 @@ window.ECOPITA_DOCUMENT_COMMAND = JSON.parse("{\"enabled\":true,\"siteSlot\":\"s
 window.ECOPITA_S4_SCREENS = {...{"siteSlot":"site_2","estimate":"cloud","expense":"gas","reserve":"gas","pilotStaff":["0048"],"gasFallback":{"estimate":true,"expense":false,"reserve":false}},groupId:window.ECOPITA_SITE.group};
 window.ECOPITA_EXPENSE_SCREEN = {...{"siteSlot":"site_2","expense":"cloud","pilotStaff":[],"gasFallback":{"expense":false}},groupId:window.ECOPITA_SITE.group};
 window.ECOPITA_RESERVATION_SCREEN = {siteSlot:window.ECOPITA_FORM_READ_SITE.siteSlot,groupId:window.ECOPITA_FORM_READ_SITE.groupId,reserve:'cloud',pilotStaff:[],gasFallback:{reserve:false}};
+
+// Quote read outage fallback. Set false to disable all three reads.
+if (window.ECOPITA_DOCUMENT_GAS_FALLBACK === undefined) window.ECOPITA_DOCUMENT_GAS_FALLBACK = true;

@@ -4,7 +4,8 @@
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-session-read.js"></script>
 <script src="form-direct-read.js?v=20261211-cloud-latency-v1"></script>
-<script src="./shared-site-config.js?v=20261213-s5c-doc-v1"></script>
+<script src="./shared-site-config.js?v=20261218-f1"></script>
+<script src="./shared-document-read.js?v=20261218-f1"></script>
 <script src="./form-read-wiring.js?v=20261211-cloud-latency-v1"></script>
 <script src="./shared-doc-auth-warm.js"></script>
 <meta charset="UTF-8">
@@ -912,8 +913,10 @@ async function applyQCoupon() {
   if (!code) { res.textContent = 'コードを入力してください'; res.style.color = 'var(--red)'; return; }
   res.textContent = '確認中...'; res.style.color = '#999';
   try {
-    var r    = await gasReadFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ form_type: 'coupon_lookup', code: code }) }, { onStatus: gasReadStatusTarget(res) });
-    var data = await r.json();
+    var data = await window.ECOPITA_DOCUMENT_READ.read('coupon_lookup',{code:code},async function(){
+      return (await gasReadFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ form_type: 'coupon_lookup', code: code }) }, { onStatus: gasReadStatusTarget(res) })).json();
+    });
+    if (document.getElementById('q_coupon_code').value.trim() !== code) return;
     if (data.ok) {
       var disc = Number(data.discount) || 0;
       var ei   = qCoupons.findIndex(function(c) { return c.code === code; });
@@ -1032,8 +1035,10 @@ async function lookupStaff() {
   var p = sid; while (p.length < 4) p = '0' + p;
   disp.textContent = '検索中...'; disp.style.color = '#999';
   try {
-    var r = await gasReadFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ form_type: 'staff_lookup', staff_id: p }) }, { onStatus: gasReadStatusTarget(disp) });
-    var d = await r.json();
+    var d = await window.ECOPITA_DOCUMENT_READ.read('staff_lookup',{staff_id:p},async function(){
+      return (await gasReadFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ form_type: 'staff_lookup', staff_id: p }) }, { onStatus: gasReadStatusTarget(disp) })).json();
+    });
+    if (document.getElementById('q_staff_id').value.trim() !== sid) return;
     if (d.ok) {
       disp.textContent = '担当：' + d.staff_name; disp.style.color = '#2e7d32';
     } else {
@@ -1307,11 +1312,12 @@ function _updateQuoteCustomDiagFeeVisibility_() {
   try {
     var session = window.ECOPITA_SESSION || {};
     if (!session.token || !session.staffId) return;
-    var resp = await gasReadFetch(GAS_API_URL, {
+    var flags = await window.ECOPITA_DOCUMENT_READ.read('staff_flags',{},async function(){
+      return (await gasReadFetch(GAS_API_URL, {
       method: 'POST',
       body: JSON.stringify({ form_type: 'staff_flags', sessionToken: session.token })
-    }, { onStatus: gasReadStatusTarget('q_staff_name') });
-    var flags = await resp.json();
+    }, { onStatus: gasReadStatusTarget('q_staff_name') })).json();
+    });
     window._ecopitaHasCustomDiagFee = !!(flags && flags.ok && flags.customDiagFee);
     _updateQuoteCustomDiagFeeVisibility_();
   } catch(e) {}
