@@ -66,8 +66,8 @@
     },
     {
       "path": "document-command.mjs",
-      "size": 3924,
-      "sha256": "07a72881ce3d96177346e75bde2098b9b330c9e4703c609203db2d8cf0b7ec7d"
+      "size": 8842,
+      "sha256": "a0aa7d03001bf4c67d9e4cd3c841c2156da188a9eaf4b8f7e2b8f33630d0ea79"
     },
     {
       "path": "estimate.html",
@@ -136,8 +136,8 @@
     },
     {
       "path": "quote.html",
-      "size": 76456,
-      "sha256": "77e5880664a24f569e60661f10fd52d3772368f4ffe91d8525db4e381892755a"
+      "size": 76282,
+      "sha256": "ac30bcbc2e2461999063eebe0cf99006c1de6db5c02842cc8c2b57e53985c785"
     },
     {
       "path": "receipt.html",
@@ -291,9 +291,9 @@
     },
     {
       "path": "document-command.mjs",
-      "source_commit": "e0606cf91bbc07e96f8651a88885ba560182567b",
-      "source_sha256": "07a72881ce3d96177346e75bde2098b9b330c9e4703c609203db2d8cf0b7ec7d",
-      "sha256": "07a72881ce3d96177346e75bde2098b9b330c9e4703c609203db2d8cf0b7ec7d"
+      "source_commit": "93b71e83c4846a89dffd8a16b22d24e313e4e626",
+      "source_sha256": "3221868a36c63d94c6c295a47853d36850f6d72c006070388eb77939e7f50ed7",
+      "sha256": "a0aa7d03001bf4c67d9e4cd3c841c2156da188a9eaf4b8f7e2b8f33630d0ea79"
     },
     {
       "path": "estimate.html",
@@ -357,9 +357,9 @@
     },
     {
       "path": "quote.html",
-      "source_commit": "15921ceb7b1a17a2bbf44025c6749838d0e45a0b",
-      "source_sha256": "d8d6c95fa84574291f099a759b76b75112dac10fda21ffa75fe86c23c6eb31a4",
-      "sha256": "77e5880664a24f569e60661f10fd52d3772368f4ffe91d8525db4e381892755a"
+      "source_commit": "93b71e83c4846a89dffd8a16b22d24e313e4e626",
+      "source_sha256": "6ac4ad3475ec7acfe0414f1bc172e9cf1254ebb6fc8524f2c21a4f5a8c1910da",
+      "sha256": "ac30bcbc2e2461999063eebe0cf99006c1de6db5c02842cc8c2b57e53985c785"
     },
     {
       "path": "receipt.html",

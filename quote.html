@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
+<link rel="modulepreload" href="./document-command.mjs?v=20261221-1700">
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-session-read.js"></script>
 <script src="form-direct-read.js?v=20261211-cloud-latency-v1"></script>
@@ -333,7 +334,7 @@ body { font-family:'Noto Sans JP',sans-serif; background:var(--bg); color:var(--
   <!-- 完了画面 -->
   <div id="done_view" class="hidden">
     <div class="complete-msg">
-      <h2 id="done_title">✅ 見積書を発行しました</h2>
+      <h2 id="done_title">見積書の処理状況</h2>
       <div id="done_detail" style="font-size:.95rem;color:var(--text-sub);margin-top:8px"></div>
     </div>
     <div class="complete-links" id="done_links"></div>
@@ -1136,32 +1137,13 @@ function hideQuotePreview() {
   document.getElementById('main_view').scrollIntoView({ behavior: 'smooth' });
 }
 
-async function submitSavedDocument_(operation, saved, payload, legacy, target) {
-  var config = window.ECOPITA_DOCUMENT_COMMAND;
-  var group = window.ECOPITA_SITE?.group;
-  if (config?.enabled !== true || config.groupId !== group ||
-      (group !== 'main' && config[operation] !== true)) return false;
-  var session = window.ECOPITA_SESSION;
-  if (!session || session.isAdmin === true || String(session.role || '').toLowerCase() === 'admin' ||
-      saved.dummy_case || saved.command || !session.token) return false;
-  var documents;
-  try { documents = await import('./document-command.mjs?v=20261213-s5c-doc-v1'); }
-  catch (error) { return false; }
-  var result = await documents.submitSavedDocument({operation,saved,payload,legacy,session,
-    baseUrl:window.ECOPITA_ORDER_COMMAND?.baseUrl,site:config.siteSlot,group,fetcher:window.fetch.bind(window),
-    makeId:function() { return crypto.randomUUID(); }});
-  if (result.state === 'legacy') return true;
-  target.textContent = result.state === 'completed' ? '書類の送信が完了しました。' :
-    '送信状況を確認できませんでした。再発行せず、送信状況を確認してください。';
-  return true;
-}
-
 async function confirmQuoteSend() {
   var screenTiming_ = window.ECOPITA_SCREEN_LATENCY ? window.ECOPITA_SCREEN_LATENCY.begin() : null;
   try {
   if (gasP1SfGuard('quote_lookup', Q.case_id || paramCaseId, function(message) { alert(message); })) return;
   var pq = window._pendingQuote;
   var btn = document.getElementById('btn_quote_confirm');
+  if (btn.disabled) return;
   btn.disabled = true; btn.textContent = '発行中...';
 
   var syncPayload = {
@@ -1224,18 +1206,32 @@ async function confirmQuoteSend() {
     document.getElementById('quote_preview').classList.add('hidden');
     document.getElementById('done_view').classList.remove('hidden');
     var vs = r.doc_type + ' 第' + r.version + '版';
-    document.getElementById('done_title').textContent = '✅ ' + vs + 'を発行しました';
-    document.getElementById('done_detail').innerHTML = '案件番号: ' + escHtml_(Q.case_id) + '<br>お客様: ' + escHtml_(Q.name);
     var lh = '<a class="link-invoice" href="' + BASE_URL + 'invoice.html?c=' + encodeURIComponent(Q.case_id) + '">📑 この見積書の請求書を発行する</a>';
     lh += '<a class="link-edit" href="' + BASE_URL + 'quote.html?c=' + encodeURIComponent(Q.case_id) + '">📄 見積書を再編集する</a>';
-    document.getElementById('done_links').innerHTML = lh;
-
-    // Phase 2: PDF/メール/LWメッセージ（バックグラウンド）
-    var asyncPayload = Object.assign({}, syncPayload, { form_type: 'quote_async', async_version: r.version });
-    if (!await submitSavedDocument_('quote', r, syncPayload, function() {
-      fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify(asyncPayload) }).catch(function(){});
-    }, document.getElementById('done_detail'))) {
-      fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify(asyncPayload) }).catch(function(){});
+    var detail=document.getElementById('done_detail');
+    document.getElementById('done_title').textContent = vs + 'を保存しました';
+    detail.textContent=syncPayload.email?'送信中':'PDFを保存中';
+    document.getElementById('done_links').innerHTML = '';
+    try {
+      var phaseTwo=await import('./document-command.mjs?v=20261221-1700');
+      var confirmed=await phaseTwo.finishSavedQuote({saved:r,payload:syncPayload,group:window.ECOPITA_SITE?.group,
+        gasUrl:GAS_API_URL,fetcher:window.fetch.bind(window),
+        show:function(text) { detail.textContent=text; },
+        run:async function(legacy) {
+          var config=window.ECOPITA_DOCUMENT_COMMAND, group=window.ECOPITA_SITE?.group;
+          var session=window.ECOPITA_SESSION;
+          if (config?.enabled!==true || config.groupId!==group ||
+              (group!=='main' && config.quote!==true) || !session || session.isAdmin===true ||
+              String(session.role||'').toLowerCase()==='admin' || r.command || !session.token) {
+            return {state:'legacy',sent:await legacy()};
+          }
+          return phaseTwo.submitSavedDocument({operation:'quote',saved:r,payload:syncPayload,legacy,session,
+            baseUrl:window.ECOPITA_ORDER_COMMAND?.baseUrl,site:config.siteSlot,group,
+            fetcher:window.fetch.bind(window),makeId:function(){return crypto.randomUUID();}});
+        }});
+      if (confirmed) document.getElementById('done_links').innerHTML=lh;
+    } catch (ignored) {
+      detail.textContent=syncPayload.email?'送信できたか確認できません。再発行せず送信状況を確認してください':'PDFの保存を確認できません。再発行せず書類の一覧を確認してください';
     }
   } catch(e) {
     btn.disabled = false; btn.textContent = '発行する';
