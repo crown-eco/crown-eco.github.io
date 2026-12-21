@@ -517,6 +517,163 @@ function receiptPaperSlipNotice_() {
   return '<div class="notice warn"><div class="field"><label for="paper_slip_note">伝票番号など（任意・100字）</label><textarea id="paper_slip_note" maxlength="100"></textarea></div><button type="button" class="btn" id="paper_slip_request" onclick="requestPaperSlipApproval_()">📄 紙伝票で契約書を発行済み（運営に確認を依頼する）</button></div>';
 }
 
+// G7. Persist only opaque operation identifiers, before dispatch. A revisit is read-only.
+const receiptFailure_ = '領収書の情報を確認できませんでした。少し時間をおいて、もう一度お試しください。';
+const receiptLater_ = '受け付けました。結果は後で確かめてください';
+const receiptBusy_ = new Set();
+function receiptKinds_(payload, lookup, admin) {
+  if (payload.form_type === 'receipt_paper_slip_request') return ['paper'];
+  const all = lookup?.paid_rows || [], selected = payload.selected_rows;
+  const kinds = [];
+  if (admin) kinds.push('proxy');
+  if (payload.reissue) kinds.push('reissue');
+  if (selected.length > 1) kinds.push('aggregate');
+  if (all.some(r => r.is_split_payment)) kinds.push('split');
+  if (all.length > 1 || lookup?.existing_receipt_count > 0 || all.some(r => r.already_receipted)) kinds.push('subsequent');
+  return kinds.length ? kinds : ['first'];
+}
+
+function receiptProgress_(channel, text) {
+  let el = document.getElementById('receipt_status_' + channel);
+  if (!el) {
+    el = document.createElement('p');
+    el.id = 'receipt_status_' + channel;
+    el.setAttribute('role', 'status');
+    document.body.prepend(el);
+  }
+  el.textContent = (channel === 'paper' ? '紙伝票　' : '領収書　') + text;
+}
+
+async function receiptG7_(channel, payload = null, lookup = null, resumeKey = null) {
+  const flags = window.ECOPITA_DOCUMENT_F4 || {};
+  const group = window.ECOPITA_SITE?.group;
+  const session = window.ECOPITA_SESSION;
+  const admin = session?.isAdmin === true || String(session?.role).toLowerCase() === 'admin';
+  const options = flags.receiptKinds?.[group];
+  const kinds = payload ? receiptKinds_(payload, lookup, admin) : [];
+  const enabled = !!payload && kinds.some(k => options?.[k] === true);
+  const legacy = {state:'legacy'}, fail = {state:'failed'};
+  const slot = typeof group === 'string' && group !== 'main' && /^[a-z][a-z0-9_-]{0,31}$/.test(group) ? 'site_2' : null;
+  const site = window.ECOPITA_DOCUMENT_COMMAND;
+  const token = session?.token, actor = session?.staffId;
+  const current = () => window.ECOPITA_SESSION?.token === token && window.ECOPITA_SESSION?.staffId === actor &&
+    window.ECOPITA_SITE?.group === group;
+  if (options && session?.groupId && session.groupId !== group) return fail;
+  if (!token || !actor || !slot || site?.siteSlot !== slot || site.groupId !== group)
+    return enabled || options ? fail : legacy;
+  const prefix = 'receipt.g7.' + group + '.' + channel + '.';
+  let storage;
+  try {
+    storage = window.localStorage;
+    if (!enabled && !Object.keys(storage).some(k => k.startsWith(prefix))) return legacy;
+  } catch { return enabled || options ? fail : legacy; }
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([slot,group,actor])));
+  const account = prefix + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('');
+  if (!payload && !resumeKey) {
+    const prior = Object.keys(storage).filter(k => k.startsWith(account + '.') && /^[a-f0-9]{64}$/.test(k.slice(account.length+1)));
+    for (const k of prior.slice(0,8)) {
+      if (!current()) break;
+      receiptG7_(channel,null,null,k).then(r => {
+        if (current() && r.state !== 'legacy') receiptProgress_(channel,receiptMessage_(r));
+      }).catch(() => receiptProgress_(channel,receiptFailure_));
+    }
+    return legacy;
+  }
+  const key = resumeKey || account + '.' + Array.from(new Uint8Array(await crypto.subtle.digest(
+    'SHA-256',new TextEncoder().encode(account + payload.case_id))), b => b.toString(16).padStart(2,'0')).join('');
+  if (!key.startsWith(account + '.')) return fail;
+
+  const run = async () => {
+    if (!current()) return fail;
+    const raw = storage.getItem(key);
+    if (!raw && !enabled) return legacy;
+    const base = window.ECOPITA_ORDER_COMMAND?.baseUrl || window.ECOPITA_FORM_READ_SITE?.baseUrl;
+    if (typeof base !== 'string' || !/^https:\/\/[^/?#]+$/.test(base)) return fail;
+    const endpoint = base + '/interface/f5/command/';
+    const record = raw ? JSON.parse(raw) : {operationId:'07f4c207-' + crypto.randomUUID().slice(9)};
+    const id = record.operationId;
+    if (!/^07f4c207-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) || record.fallback) return fail;
+    const save = () => {
+      const value = JSON.stringify(record);
+      storage.setItem(key,value);
+      if (storage.getItem(key) !== value) throw Error('storage');
+    };
+    const forget = () => {
+      if (JSON.parse(storage.getItem(key) || 'null')?.operationId === id) storage.removeItem(key);
+    };
+    async function request(body) {
+      try {
+        const headers = {authorization:'Bearer ' + token,'x-command-contract':'f5-command-fake-v1'};
+        const res = await window.fetch(endpoint + (body ? 'document' : 'operations/' + id), {
+          method:body ? 'POST' : 'GET', redirect:'error', cache:'no-store', signal:AbortSignal.timeout(5000),
+          headers:body ? {...headers,'content-type':'application/json'} : headers,
+          ...(body ? {body:JSON.stringify(body)} : {})
+        });
+        const value = await res.json();
+        return value?.contract === 'f5-command-fake-v1' && value.operationId === id ? {value,status:res.status} : {};
+      } catch { return {}; }
+    }
+    let reply = {};
+    if (!raw) {
+      const input = {...payload,email:payload.email || '',cc_emails:payload.cc_emails || []};
+      for (const k of ['sessionToken','orig_case_id','original_case_id','doc_f4_operation_id','doc_f4_fallback_permit']) delete input[k];
+      const selection = {operation:'receipt',reference:{case_id:input.case_id},email:input.email,cc_emails:input.cc_emails,
+        input:{...input,receipt_action:channel === 'paper' ? 'paper' : admin ? 'proxy' : 'issue', receipt_kinds:kinds}};
+      save();
+      reply = await request({operationId:id,clientRequestId:crypto.randomUUID(),payload:selection});
+      const v = reply.value;
+      if (!current()) return fail;
+      if (channel === 'issue' && !admin && flags.gasFallback === true && reply.status === 503 &&
+          v?.state === 'hold' && v.reason === 'source_unavailable' && v.preAdmissionRefused === true && /^[a-f0-9]{64}$/.test(v.fallbackPermit || '')) {
+        record.fallback = true;
+        save();
+        return {state:'legacy',operationId:id,fallbackPermit:v.fallbackPermit,forget};
+      }
+    }
+    const finish = state => ({state,prior:!!raw,accepted:record.accepted === true});
+    for (let count = 0; current(); count++) {
+      const v = reply.value;
+      if (v?.state === 'completed' && reply.status === 200) {
+        forget();
+        return finish('completed');
+      }
+      if (['denied','invalid','conflict','failed','manual'].includes(v?.state) || v?.reason === 'manual_required' ||
+          [400,401,403,409,422].includes(reply.status)) {
+        if (!raw && !count && !record.accepted && [400,403,422].includes(reply.status) &&
+            ['hold','denied','invalid'].includes(v?.state)) forget();
+        return finish('failed');
+      }
+      if (!record.accepted && [200,202].includes(reply.status) && ['accepted','validated','domain_committed','effects_pending'].includes(v?.state)) {
+        record.accepted = true;
+        save();
+        receiptProgress_(channel,'受け付けました。状況を確認しています。');
+      }
+      if (count === 8) break;
+      if (!raw || count) await new Promise(resolve => setTimeout(resolve, Math.min(2500 + count * 500,5000)));
+      if (!current()) return fail;
+      reply = await request();
+    }
+    return finish(record.accepted ? 'pending' : 'failed');
+  };
+  if (receiptBusy_.has(key)) return {state:'busy'};
+  receiptBusy_.add(key);
+  try {
+    return await (navigator.locks ? navigator.locks.request(key,{ifAvailable:true},lock => lock ? run() : {state:'busy'}) : run());
+  } finally { receiptBusy_.delete(key); }
+}
+
+function receiptMessage_(result) {
+  if (result.state === 'busy') return '状況を確認しています。';
+  if (result.state === 'pending' && result.accepted) return receiptLater_;
+  if (result.state === 'completed') return result.prior ? '前回の処理が完了しました。' : '処理が完了しました。';
+  return receiptFailure_;
+}
+window.addEventListener('pageshow', () => {
+  for (const channel of ['issue','paper']) receiptG7_(channel).then(result => {
+    if (result.state !== 'legacy') receiptProgress_(channel,receiptMessage_(result));
+  }).catch(() => receiptProgress_(channel,receiptFailure_));
+});
+
 async function requestPaperSlipApproval_() {
   var requestedCase = searchCaseId;
   var button = document.getElementById('paper_slip_request');
@@ -524,7 +681,17 @@ async function requestPaperSlipApproval_() {
   button.disabled = true;
   button.textContent = '確認を依頼中...';
   try {
-    var result = await gasCall({ form_type: 'receipt_paper_slip_request', case_id: requestedCase, note: document.getElementById('paper_slip_note').value.slice(0, 100) }, { mode: 'submit', url: GAS_URL });
+    var request = {form_type:'receipt_paper_slip_request',case_id:requestedCase,note:document.getElementById('paper_slip_note').value.slice(0,100)};
+    var cloud = await receiptG7_('paper',request,receiptLookup);
+    if (searchCaseId !== requestedCase) return;
+    if (cloud.prior || !['completed','legacy'].includes(cloud.state)) {
+      receiptProgress_('paper',receiptMessage_(cloud));
+      button.disabled = false;
+      button.textContent = '申請状況を確認';
+      return;
+    }
+    if (cloud.state === 'completed') receiptProgress_('paper','申請が完了しました。');
+    var result = cloud.state === 'completed' ? {ok:true} : await gasCall(request,{mode:'submit',url:GAS_URL});
     if (searchCaseId !== requestedCase) return;
     if (result.error === 'not_needed' || result.already_approved) { await searchReceipt(); return; }
     if (!result.ok) throw new Error(result.error || '確認依頼に失敗しました');
@@ -532,7 +699,7 @@ async function requestPaperSlipApproval_() {
     renderLookupNotice_();
   } catch (error) {
     if (searchCaseId === requestedCase) {
-      showError('search_error', error.message || '確認依頼に失敗しました。再検索して申請状況を確認してください。');
+      showError('search_error', receiptFailure_);
       button.disabled = false;
       button.textContent = '📄 紙伝票で契約書を発行済み（運営に確認を依頼する）';
     }
@@ -944,18 +1111,46 @@ async function issueReceipt() {
   clearError('preview_error');
 
   try {
-    var data = await gasCall(payload, { mode: 'submit', url: GAS_URL });
-    if (!data.ok) {
-      if (data.already_issued) {
-        var resendUrl2 = 'resend.html?case=' + encodeURIComponent(searchCaseId) + '&doc_type=receipt';
-        showError('preview_error', (data.error || 'この着金分は既に発行済みです。') + ' 再送はこちら → ' + resendUrl2);
-      } else {
-        showError('preview_error', data.error || '発行に失敗しました');
-      }
+    var priorF4 = window.hasF4DocumentStatus_?.('receipt');
+    if (priorF4 && window.ECOPITA_DOCUMENT_F4?.receiptKinds) {
+      showError('preview_error',receiptFailure_);
       btn.disabled = false;
       btn.textContent = '🧾 発行する';
       return;
     }
+    var f4 = await receiptG7_('issue',payload,receiptLookup);
+    // An earlier F4 operation may only be resumed by the existing adapter.
+    if (f4.state === 'legacy' && !f4.fallbackPermit && !window.ECOPITA_DOCUMENT_F4?.receiptKinds &&
+        (window.hasF4DocumentStatus_?.('receipt') || window.ECOPITA_DOCUMENT_F4?.receipt === true)) {
+      var documents = await import('./document-command.mjs?v=20261220-f4-1812');
+      f4 = await documents.submitF4DocumentFromPage('receipt',payload,function(){receiptProgress_('issue','受け付けました。');});
+    }
+    if (f4.state !== 'legacy') {
+      receiptProgress_('issue',receiptMessage_(f4));
+      if (f4.prior || f4.state === 'pending' && !f4.accepted || !['completed','pending'].includes(f4.state)) {
+        showError('preview_error', receiptMessage_(f4));
+        btn.disabled = false;
+        btn.textContent = '🧾 発行する';
+        return;
+      }
+      ['step1','step2','step_preview'].forEach(function(id) { document.getElementById(id).classList.add('hidden'); });
+      document.getElementById('step4').classList.remove('hidden');
+      document.getElementById('receipt_done_title').textContent = f4.state === 'completed' ? '領収書を発行しました' : '領収書を受け付けました';
+      document.getElementById('receipt_done_detail').textContent = receiptMessage_(f4);
+      window.scrollTo(0,0);
+      return;
+    }
+    var gasPayload = f4.fallbackPermit ? Object.assign({},payload,{
+      doc_f4_fallback_permit:f4.fallbackPermit,doc_f4_operation_id:f4.operationId
+    }) : payload;
+    var data = await gasCall(gasPayload,{mode:'submit',url:GAS_URL});
+    if (!data.ok) {
+      showError('preview_error', data.error === '画面を読み込み直してください' ? data.error : receiptFailure_);
+      btn.disabled = false;
+      btn.textContent = '🧾 発行する';
+      return;
+    }
+    f4.forget?.();
 
     document.getElementById('step1').classList.add('hidden');
     document.getElementById('step2').classList.add('hidden');
@@ -974,10 +1169,10 @@ async function issueReceipt() {
     function sendLegacy() {
       fetch(GAS_URL, { method: 'POST', keepalive: true, body: JSON.stringify(asyncPayload) }).catch(function(){});
     }
-    if (!await submitSavedDocument_('receipt', data, savedPayload, sendLegacy,
+    if (f4.fallbackPermit || !await submitSavedDocument_('receipt', data, savedPayload, sendLegacy,
         document.getElementById('receipt_done_detail'))) sendLegacy();
   } catch(e) {
-    showError('preview_error', gasCallErrorMessage(e));
+    showError('preview_error', receiptFailure_);
     btn.disabled = false;
     btn.textContent = '🧾 発行する';
   }

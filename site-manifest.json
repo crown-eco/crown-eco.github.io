@@ -141,8 +141,8 @@
     },
     {
       "path": "receipt.html",
-      "size": 55911,
-      "sha256": "8b6ef9fe719015ff917fcc5d518f9a0f4505ed0d925ddfad378c81ec5c7b206e"
+      "size": 66457,
+      "sha256": "1b7ea8756f741821b712ae316028e152a8c04f13e36f184b31cef662a571f767"
     },
     {
       "path": "resend.html",
@@ -363,9 +363,9 @@
     },
     {
       "path": "receipt.html",
-      "source_commit": "93b71e83c4846a89dffd8a16b22d24e313e4e626",
-      "source_sha256": "e23f949aad3f9594205072a6d35c35858a8f03a690b1481f64367b37916e7847",
-      "sha256": "8b6ef9fe719015ff917fcc5d518f9a0f4505ed0d925ddfad378c81ec5c7b206e"
+      "source_commit": "887482c22f8f2b8f7dce057ad3f01d6579cf0075",
+      "source_sha256": "aede2f86b8a99beb366b3f63c1e6baf8e8837147ff254091ac2d01c9748ecc26",
+      "sha256": "1b7ea8756f741821b712ae316028e152a8c04f13e36f184b31cef662a571f767"
     },
     {
       "path": "reserve.html",
