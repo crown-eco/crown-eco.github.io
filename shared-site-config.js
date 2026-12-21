@@ -248,6 +248,10 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
       config.groupId === site.group ? config.siteSlot : null;
   }
   function mode(op, group) {
+    // This release is for crown. Invalid local site/session data must not select GAS.
+    if (op === 'receipt_lookup' && ['db','paused'].includes(modes.site_2.receipt_lookup)) {
+      return modes.site_2.receipt_lookup;
+    }
     var target = slot(group);
     var flag = target && Object.hasOwn(modes[target], op) ? modes[target][op] : 'off';
     if (op === 'contract_list' && root.ECOPITA_SITE?.group === 'main') return 'off';
@@ -324,8 +328,36 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
       });
   }
   function load(op, group, token, payload, current, existing, receiptGasBaseline) {
-    if (op === 'receipt_lookup' && /^(?:CP|EC|HC)-00000000$/.test(payload.case_id)) return existing();
     var flag = mode(op, group);
+    if (op === 'receipt_lookup' && (flag === 'db' || flag === 'paused')) {
+      return (async function() {
+        var failed = {ok:false,companyReadBlocked:true};
+        function live() {
+          return !root.ECOPITA_SITE_BLOCKED && slot(group) === 'site_2' && root.ECOPITA_SITE.group === 'crown' &&
+            liveToken(token) && current();
+        }
+        try {
+          if (flag === 'paused' || !live() || !root.S2FormRead.validCase(payload.case_id)) return failed;
+          var response = await read();
+          if (!live()) return failed;
+          if (response.status === 403) return {ok:false,companyReadBlocked:true,caseDenied:true};
+          if (response.status !== 200) return failed;
+          var body = await response.json();
+          if (!live() || body?.contract !== 'f5-fake-v1' || body.mode !== 'db' || body.state !== 'ready') return failed;
+          var value = body.value;
+          if (value?.ok !== true || value.case_id_valid !== true || value.case_id !== payload.case_id) return failed;
+          if (value.can_issue === false && Array.isArray(value.paid_rows) && !value.paid_rows.length &&
+              ['発行済み','着金確認待ち','紙伝票の確認待ち','書類が必要'].includes(value.warning)) {
+            return {ok:true,case_id_valid:true,case_id:payload.case_id,can_issue:false,warning:value.warning,paid_rows:[]};
+          }
+          var dto = root.S2FormRead.companyReceipt(value,payload.case_id);
+          if (dto.can_issue !== true || dto.doc_requirement_met !== true || !dto.paid_rows.length ||
+              dto.paid_rows.some(function(row){ return row.already_receipted !== false || row.receipt_identity_state !== 'no'; })) return failed;
+          return dto;
+        } catch (_) { return failed; }
+      })();
+    }
+    if (op === 'receipt_lookup' && /^(?:CP|EC|HC)-00000000$/.test(payload.case_id)) return existing();
     if (flag !== 'primary' && flag !== 'shadow') return existing();
     var target = slot(group);
     function active() { return !root.ECOPITA_SITE_BLOCKED && slot(group) === target && liveToken(token) && current(); }
@@ -337,7 +369,7 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
       if (root.ECOPITA_SITE.group === 'main') headers['X-Company-Site'] = target;
       return root.fetch(service+'/interface/f5/company/read/'+op, {
         method:'POST',headers:headers,mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
-        cache:'no-store',signal:AbortSignal.timeout(10000),body:JSON.stringify({operation:op,payload:payload})
+        cache:'no-store',signal:AbortSignal.timeout(flag === 'db' ? 6000 : 10000),body:JSON.stringify({operation:op,payload:payload})
       });
     }
     if (flag === 'shadow') {
