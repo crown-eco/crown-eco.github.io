@@ -211,6 +211,13 @@ function s6CompanyLoginWire_(wire) {
     typeof wire.signature === 'string' && /^[a-f0-9]{64}$/.test(wire.signature);
 }
 
+// The server resolves issuer and role. An unset or different site stays on the GAS route.
+function s6CompanyPinDirect_(payload) {
+  return payload.action === 'login' && s6CompanyLoginSite_(payload.siteGroup) &&
+    /^(?!main$)[a-z][a-z0-9]{1,15}$/.test(payload.siteGroup) && window.ECOPITA_COMPANY_PIN_DIRECT_SITE === payload.siteGroup &&
+    window.ECOPITA_SITE && window.ECOPITA_SITE.group === payload.siteGroup;
+}
+
 async function s6LoginRequest_(gasUrl, gasOptions, payload) {
   var pin = payload.action === 'login';
   var company = s6CompanyLoginSite_(payload.siteGroup);
@@ -221,6 +228,10 @@ async function s6LoginRequest_(gasUrl, gasOptions, payload) {
     _s6CompanyChallenge = null;
   }
   var route = _s6LegacySetup || pin ? 'gas' : _s6LoginRoute;
+
+  var direct = s6CompanyPinDirect_(payload);
+  var directStart, directEnd;
+  var preA1 = {};
 
   async function send(target, pass, setupReturn) {
     if (target === 'gas') {
@@ -240,7 +251,11 @@ async function s6LoginRequest_(gasUrl, gasOptions, payload) {
     var cloudPayload = Object.assign({}, payload);
     delete cloudPayload.s6Pass;
     delete cloudPayload.s6CompanyChallenge;
-    if (pin) {
+    if (target === 'direct') {
+      delete cloudPayload.s6Return;
+      cloudPayload.pin_direct = true;
+      cloudPayload.pin_direct_id = window.crypto.randomUUID();
+    } else if (pin) {
       if (!pass || typeof pass !== 'object' || Array.isArray(pass)) throw new Error();
       if (company && !s6CompanyLoginWire_(pass)) throw new Error();
       cloudPayload.s6Pass = pass;
@@ -253,9 +268,17 @@ async function s6LoginRequest_(gasUrl, gasOptions, payload) {
       body: JSON.stringify(cloudPayload), redirect: 'error', credentials: 'omit'
     });
     try {
+      if (target === 'direct') directStart = performance.now();
       var response = await fetch(parsed.href, options);
-      if (!response.ok) throw new Error();
+      if (target === 'direct' && response.status === 503 && !response.redirected) {
+        var unavailable = JSON.parse(await response.text());
+        if (unavailable && unavailable.ok === false && unavailable.reason === 's6_pin_use_gas' &&
+            Object.keys(unavailable).length === 2) return preA1;
+        throw new Error();
+      }
+      if (!response.ok || (target === 'direct' && (response.status !== 200 || response.redirected))) throw new Error();
       var body = JSON.parse(await response.text());
+      if (target === 'direct') directEnd = performance.now();
       if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.ok !== 'boolean') throw new Error();
       return body;
     } catch (err) {
@@ -263,17 +286,24 @@ async function s6LoginRequest_(gasUrl, gasOptions, payload) {
     }
   }
 
-  var result = await send(route);
-  if (pin && !_s6LegacySetup && result && result.ok === false && result.reason === 'cloud_login') {
+  var result = await send(direct ? 'direct' : route);
+  if (direct && result === preA1) {
+    try { window.dispatchEvent(new CustomEvent('ecopita:company-pin-direct-fallback',
+      {detail:{reason:'pre_a1_unavailable'}})); } catch (_) {}
+    result = await send('gas');
+  } else if (direct) {
+    route = 'cloud';
+  }
+  if (pin && route === 'gas' && !_s6LegacySetup && result && result.ok === false && result.reason === 'cloud_login') {
     route = 'cloud';
     result = await send(route, result.s6Pass);
-    if (result && result.ok === false && result.reason === 'legacy_login') {
-      if (!result.s6Return || typeof result.s6Return !== 'object' || Array.isArray(result.s6Return)) throw new Error();
-      if (company && !s6CompanyLoginWire_(result.s6Return)) throw new Error();
-      _s6LegacySetup = true;
-      route = 'gas';
-      result = await send(route, undefined, result.s6Return);
-    }
+  }
+  if (pin && route === 'cloud' && result && result.ok === false && result.reason === 'legacy_login') {
+    if (!result.s6Return || typeof result.s6Return !== 'object' || Array.isArray(result.s6Return)) throw new Error();
+    if (company && !s6CompanyLoginWire_(result.s6Return)) throw new Error();
+    _s6LegacySetup = true;
+    route = 'gas';
+    result = await send(route, undefined, result.s6Return);
   }
   if (company && route === 'cloud') {
     if ((result.ok && result.totp_required === true) || (!pin && !result.ok && result.passToken !== undefined)) {
@@ -288,6 +318,13 @@ async function s6LoginRequest_(gasUrl, gasOptions, payload) {
     } else if (result.ok || result.reason === 'invalid_pass_token' || result.reason === 'duplicate_login_request') {
       _s6CompanyChallenge = null;
     }
+  }
+  if (direct && directEnd !== undefined && route === 'cloud' && result.ok && result.totp_required === true) {
+    try { requestAnimationFrame(function() { requestAnimationFrame(function() {
+      try { window.dispatchEvent(new CustomEvent('ecopita:company-pin-direct-timing', {detail:{
+        gas_ms:0, control_ms:Math.round(directEnd-directStart), render_ms:Math.round(performance.now()-directEnd)
+      }})); } catch (_) {}
+    }); }); } catch (_) {}
   }
   if (pin) _s6LoginRoute = route;
   return result;
@@ -318,7 +355,7 @@ async function callApi(payload, signal) {
     url += '?_portal_data=' + encodeURIComponent(encoded);
   }
   if (payload.action === 'login' || payload.action === 'totp_verify_login') {
-    if (window.ECOPITA_LOGIN_ROUTE === 'cloud' || window.ECOPITA_LOGIN_CLOUD_URL ||
+    if (s6CompanyPinDirect_(payload) || window.ECOPITA_LOGIN_ROUTE === 'cloud' || window.ECOPITA_LOGIN_CLOUD_URL ||
         (s6CompanyLoginSite_(payload.siteGroup) && window.ECOPITA_COMPANY_LOGIN_CLOUD_URL) ||
         _s6LoginRoute === 'cloud') return s6LoginRequest_(url, options, payload);
     if (payload.action === 'login') _s6LoginRoute = 'gas';
