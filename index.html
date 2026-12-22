@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <script src="./shared-site-config.js"></script>
+<script src="./shared-document-read.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>注文入力フォーム</title>
@@ -1402,7 +1403,9 @@ function _initOrderFormUI() {
 }
 
 // 承諾書はこの画面のメモリだけ。画像・確認印を下書きへ入れない。
-var consentPhotoState_ = { required:false, photo:null, busy:false, allowed:false, selection:0, attempt:null };
+// Both order lookups use the shared document client. A missing site flag keeps GAS.
+var orderDocumentRead_ = window.ECOPITA_SITE?.orderDocumentRead === true;
+var consentPhotoState_ = { flagsPending:orderDocumentRead_, required:false, photo:null, busy:false, allowed:false, selection:0, attempt:null };
 function consentGateVisible_(visible) {
   document.getElementById('signConfirmOverlay').style.display = visible ? 'flex' : 'none';
   document.getElementById('orderFormContent').inert = visible;
@@ -1473,7 +1476,7 @@ function continueConsentPhoto_() {
   consentGateVisible_(false);
 }
 function consentCanSubmit_() {
-  return consentPhotoState_.allowed && !consentPhotoState_.busy && (!consentPhotoState_.required || !!consentPhotoState_.photo);
+  return !consentPhotoState_.flagsPending && consentPhotoState_.allowed && !consentPhotoState_.busy && (!consentPhotoState_.required || !!consentPhotoState_.photo);
 }
 function consentAttachOrder_(payload) {
   stopConsentRetry_();
@@ -1539,7 +1542,7 @@ function consentAttachOrder_(payload) {
     }
 
     function onDown(e) {
-      if (completed || consentPhotoState_.required) return;
+      if (completed || consentPhotoState_.flagsPending || consentPhotoState_.required) return;
       e.preventDefault();
       dragging = true;
       knob.style.transition = 'none';
@@ -1932,14 +1935,27 @@ function removeCoupon(idx) {
   if (currentStep === 5) refreshStep3Total();
 }
 
+var couponRequestIndex_ = 0;
 async function applyCoupon() {
+  const attempt = ++couponRequestIndex_;
+  const token = window.ECOPITA_SESSION?.token;
   const code = document.getElementById('c_coupon_code').value.trim();
   const res = document.getElementById('coupon_result');
   if (!code) { res.textContent = 'コードを入力してください'; res.style.color = 'var(--red)'; return; }
+  function currentCoupon() {
+    if (attempt !== couponRequestIndex_ || token !== window.ECOPITA_SESSION?.token) return false;
+    if (document.getElementById('c_coupon_code').value.trim() === code) return true;
+    res.textContent = 'クーポンコードが変わりました。もう一度適用してください。';
+    return false;
+  }
   res.textContent = '確認中...'; res.style.color = '#999';
   try {
-    const r = await gasReadFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ form_type: 'coupon_lookup', code }) }, { onStatus: gasReadStatusTarget(res) });
-    const data = await r.json();
+    const gas = async () => {
+      const r = await gasReadFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ form_type: 'coupon_lookup', code }) }, { onStatus: gasReadStatusTarget(res) });
+      return r.json();
+    };
+    const data = orderDocumentRead_ ? await window.ECOPITA_DOCUMENT_READ.read('coupon_lookup', {code}, gas) : await gas();
+    if (!currentCoupon()) return;
     if (data.ok) {
       const nd = Number(data.discount) || 0;
       const nc = document.getElementById('c_coupon_code').value.trim();
@@ -1952,7 +1968,7 @@ async function applyCoupon() {
     } else {
       couponDiscount = 0; res.textContent = data.error || '無効なコードです'; res.style.color = 'var(--red)';
     }
-  } catch(e) { couponDiscount = 0; res.textContent = GAS_READ_FINAL_MESSAGE; res.style.color = 'var(--red)'; }
+  } catch(e) { if (!currentCoupon()) return; couponDiscount = 0; res.textContent = GAS_READ_FINAL_MESSAGE; res.style.color = 'var(--red)'; }
 }
 
 document.querySelectorAll('input[name="payment_method"]').forEach(radio => {
@@ -2418,6 +2434,37 @@ async function orderRecheckThenSubmit_() {
   doSubmit();
 }
 
+// Persist only an opaque operation reference. The server binds the status to the same session.
+function rememberOrderChoice_(id,done) {
+  try {
+    const key='order_choice_ref_v1';
+    if(!done)localStorage.setItem(key,id);
+    else if(localStorage.getItem(key)===id)localStorage.removeItem(key);
+  } catch (_) {}
+}
+async function previousOrderChoice_() {
+  try {
+    const operation=localStorage.getItem('order_choice_ref_v1');
+    const session=window.ECOPITA_SESSION, config=window.ECOPITA_ORDER_COMMAND;
+    if(!/^[0-9a-f-]{36}$/.test(operation||'')||!session?.token||session.role!=='member'||
+       config?.enabled!==true||!['primary','owner'].includes(config.mode))return;
+    const origin=new URL(config.baseUrl);
+    if(origin.protocol!=='https:'||origin.origin!==config.baseUrl)return;
+    const response=await window.fetch(origin.origin+'/interface/f5/command/operations/'+operation,{
+      headers:{authorization:'Bearer '+session.token,'x-command-contract':'f5-command-fake-v1'},
+      redirect:'error',signal:AbortSignal.timeout(5000)});
+    const result=await response.json();
+    if(!response.ok||session!==window.ECOPITA_SESSION||result.operationId!==operation||
+       result.contract!=='f5-command-fake-v1')return;
+    if(result.state==='choice_pending')alert('前回の注文は選択待ちです。元の画面で確認してください。閉じた場合は再送せず管理者へ連絡してください。');
+    if(result.state==='completed'||result.state==='resend_ready'){
+      rememberOrderChoice_(operation,true);
+      alert(result.state==='completed'?'前回の注文は受付済みです。':'前回は書類の再送を選択済みです。書類再送画面をご利用ください。');
+    }
+  } catch (_) {}
+}
+window.addEventListener('pageshow',previousOrderChoice_);
+
 async function doSubmit() {
   if (!consentCanSubmit_()) { consentGateVisible_(true); return; }
   var screenTiming_ = window.ECOPITA_SCREEN_LATENCY ? window.ECOPITA_SCREEN_LATENCY.begin() : null;
@@ -2586,6 +2633,17 @@ async function doSubmit() {
             const reply = await response.json();
             return {response,reply};
           };
+          const started=performance.now();
+          let decisionAt=null;
+          function timing(stage,since) {
+            try { console.info('order_duplicate_timing',{stage,ms:Math.round(performance.now()-since)}); } catch (_) {}
+          }
+          const finalChoice=()=>{
+            if(decisionAt!==null){
+              timing('after_choice',decisionAt);
+              rememberOrderChoice_(operationId,true);
+            }
+          };
           orderDispatchStarted_ = true;
           let response, reply;
           try { ({response,reply} = await readOrderReply('order', submit, 15000)); } catch (_) {}
@@ -2605,6 +2663,59 @@ async function doSubmit() {
               await legacyStopped('legacy_session_changed'); return;
             }
             btn.textContent=orderUnconfirmed_; return;
+          }
+          while (response?.ok && reply?.operationId===operationId &&
+                 reply.contract==='f5-command-fake-v1' && reply.state==='duplicate_choice') {
+            if(!reply.recent||!reply.proofs||!Number.isSafeInteger(reply.expiresAt))throw Error('choice');
+            rememberOrderChoice_(operationId,false);
+            timing('to_offer',decisionAt??started);
+            btn.textContent='確認してください';
+            let action,mark;
+            const waiting=performance.now();
+            try { mark=window.ECOPITA_SCREEN_LATENCY?.mark(screenTiming_,'user_wait'); } catch (_) {}
+            try { action=await _showRecentOrderChoice_(reply.recent); }
+            finally {
+              timing('user_wait',waiting);
+              try {window.ECOPITA_SCREEN_LATENCY?.endMark(mark);} catch (_) {}
+            }
+            if(!['new','resend'].includes(action)||window.ECOPITA_SESSION!==orderSession_)throw Error('choice');
+            if(Date.now()>=reply.expiresAt){
+              if(!window.confirm('確認の期限が切れました。もう一度照合しますか？'))throw Error('expired');
+              action='refresh';
+            }
+            decisionAt=performance.now();
+            btn.textContent='受付状況を確認しています…';
+            const choose=async method=>{
+              const proof=reply.proofs[method];
+              if(typeof proof!=='string'||!proof)throw Error('proof');
+              const recaptcha_token=await new Promise((resolve,reject)=>window.grecaptcha.ready(()=>
+                window.grecaptcha.execute(window.RECAPTCHA_SITE_KEY,{action:'order_submit'}).then(resolve,reject)));
+              if(!recaptcha_token||window.ECOPITA_SESSION!==orderSession_)throw Error('session');
+              const next={...material,recaptcha_token,order_choice:{action:method,proof}};
+              return readOrderReply('order',{...submit,body:JSON.stringify({operationId,clientRequestId,payload:next})},15000);
+            };
+            let next=await choose(action).catch(()=>({}));
+            if(window.ECOPITA_SESSION!==orderSession_)throw Error('session');
+            if(action!=='refresh'&&next.response?.ok&&next.reply?.contract==='f5-command-fake-v1'&&
+               next.reply.operationId===operationId&&next.reply.state==='choice_stopped'&&
+               window.confirm('注文の状況が変わった可能性があります。もう一度照合しますか？')){
+              next=await choose('refresh').catch(()=>({}));
+            }
+            ({response,reply}=next);
+            if(window.ECOPITA_SESSION!==orderSession_)throw Error('session');
+            if(response?.ok&&reply?.contract==='f5-command-fake-v1'&&reply.operationId===operationId&&
+               reply.state==='resend_ready'&&action==='resend'){
+              finalChoice();
+              btn.textContent='再送画面へ移動します…';
+              window.location.href='resend.html?case='+encodeURIComponent(payload.case_id)+'&doc_type=contract';
+              return;
+            }
+            // Never fall through to GAS once an offer has been displayed, including 403 and timeouts.
+            if(!response?.ok||reply?.contract!=='f5-command-fake-v1'||reply.operationId!==operationId||
+               !['duplicate_choice','ready','status_pending'].includes(reply.state)){
+              response=reply=undefined;
+              break;
+            }
           }
           const matchesContract = reply?.contract === 'f5-command-fake-v1';
           const matchingReply = response?.ok && matchesContract && reply.operationId === operationId;
@@ -2637,6 +2748,7 @@ async function doSubmit() {
               }
             }
           } else if (matchingReply && reply.state === 'ready') {
+            finalChoice();
             cloudOrderResult_ = {ok:true};
           } else if (matchingReply && reply.state === 'rejected') {
             cloudOrderResult_ = {ok:false,error:'受付を確認できませんでした',photoRejected:!!orderPhoto_};
@@ -2653,7 +2765,12 @@ async function doSubmit() {
                 const status = await readOrderReply('operations/'+operationId,{method:'GET',headers},timeout);
                 if (window.ECOPITA_SESSION === orderSession_ && performance.now()<cutoff &&
                     status.response.ok && status.reply?.contract === 'f5-command-fake-v1' &&
-                    status.reply.operationId === operationId && status.reply.state === 'completed') {
+                    status.reply.operationId === operationId && ['completed','resend_ready'].includes(status.reply.state)) {
+                  finalChoice();
+                  if(status.reply.state==='resend_ready'){
+                    window.location.href='resend.html?case='+encodeURIComponent(payload.case_id)+'&doc_type=contract';
+                    return;
+                  }
                   cloudOrderResult_ = {ok:true}; break;
                 }
               } catch (_) {}
@@ -2849,6 +2966,8 @@ function _showRecentOrderChoice_(recent) {
     resendButton.textContent = 'さっきの注文です（書類が届かない）';
     resendButton.style.cssText = 'padding:13px;border:1px solid #1565c0;border-radius:8px;background:#fff;color:#1565c0;font-weight:700;font-size:16px;cursor:pointer;';
     function finish(choice) {
+      if (newButton.disabled) return;
+      newButton.disabled = resendButton.disabled = true;
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
       resolve(choice);
     }
@@ -3268,17 +3387,39 @@ function _updateCustomDiagFeeVisibility_() {
   updateIndexRepairDiagPrices_();
 }
 (async function loadStaffFlagsIndex_() {
+  const session = window.ECOPITA_SESSION;
+  const token = session?.token, staff = session?.staffId;
+  const current = () => !!token && !!staff && window.ECOPITA_SESSION?.token === token &&
+    window.ECOPITA_SESSION.staffId === staff;
   try {
-    var session = window.ECOPITA_SESSION || {};
-    if (!session.token || !session.staffId) return;
-    var answer = await orderPreReadGasFetch_({ form_type: 'staff_flags', sessionToken: session.token },
-      { onStatus: gasReadStatusTarget('staff_name_display') }, function() { return window.ECOPITA_SESSION?.token === session.token; });
-    var flags = answer.dto;
-    answer.rendered();
+    if (!current()) return;
+    async function gas() {
+      const answer = await orderPreReadGasFetch_({ form_type: 'staff_flags', sessionToken: token },
+        { onStatus: gasReadStatusTarget('staff_name_display') }, current);
+      answer.rendered();
+      return answer.dto;
+    }
+    const flags = orderDocumentRead_ ? await window.ECOPITA_DOCUMENT_READ.read('staff_flags', {}, gas) : await gas();
+    if (!current()) return;
+    if (orderDocumentRead_ && (flags?.ok !== true || typeof flags.consent_photo_required !== 'boolean' ||
+        typeof flags.customDiagFee !== 'boolean')) throw Error('staff_flags_unconfirmed');
     applyConsentPhotoPolicy_(flags);
     window._ecopitaHasCustomDiagFee = !!(flags && flags.ok && flags.customDiagFee);
     _updateCustomDiagFeeVisibility_();
-  } catch(e) {}
+  } catch(e) {
+    if (orderDocumentRead_ && current()) {
+      requireConsentPhoto_();
+      window._ecopitaHasCustomDiagFee = false;
+      _updateCustomDiagFeeVisibility_();
+    }
+  } finally {
+    if (current()) consentPhotoState_.flagsPending = false;
+    else if (orderDocumentRead_) {
+      consentPhotoState_.flagsPending = true;
+      consentStatus_('ログイン状態を確認できません。再ログインしてください。');
+      consentGateVisible_(true);
+    }
+  }
 })();
 
 // カスタム診断費変更時に再計算・表示更新
