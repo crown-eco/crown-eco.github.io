@@ -50,7 +50,8 @@ export async function submitSavedDocument({operation,saved,payload,legacy,sessio
     if (value?.contract!=='f5-command-fake-v1'||value.operationId!==envelope.operationId) return null;
     return value;
   };
-  return issueDocument({enabled:true, site, group, ownCase:true, envelope, wait, clock, legacy:old,
+  let receiptProcessing = false;
+  const result = await issueDocument({enabled:true, site, group, ownCase:true, envelope, wait, clock, legacy:old,
     async submit(body) {
       const response=await fetcher(endpoint+'document',{method:'POST',headers:{...headers,'content-type':'application/json'},
         body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(25_000)});
@@ -69,9 +70,21 @@ export async function submitSavedDocument({operation,saved,payload,legacy,sessio
       return bound && (operation!=='quote' || value.preAdmissionRefused!==true) ? value : null;
     },
     async readStatus(id,remaining) {
-      return parse(await fetcher(endpoint+'operations/'+encodeURIComponent(id),
-        {method:'GET',headers:operation==='quote'?quoteStatusHeaders(id,headers,clock):headers,signal:AbortSignal.timeout(Math.min(5_000,remaining))}));
+      // A previous successful GET is no longer evidence if the last read fails.
+      receiptProcessing = false;
+      const timeout = Math.min(5_000,remaining);
+      const until = operation === 'receipt' ? clock() + timeout : 0;
+      const signal = AbortSignal.timeout(timeout);
+      const response = await fetcher(endpoint+'operations/'+encodeURIComponent(id),
+        {method:'GET',headers:operation==='quote'?quoteStatusHeaders(id,headers,clock):headers,signal});
+      const value = await parse(response);
+      receiptProcessing = operation === 'receipt' && response.status === 200 &&
+        value?.state === 'effects_pending' && value.reason === 'receipt_processing' &&
+        Object.keys(value).sort().join(',') === 'contract,operationId,reason,state' &&
+        !signal.aborted && clock() < until;
+      return value;
     }});
+  return result.state === 'pending' && receiptProcessing ? {...result,receiptProcessing:true} : result;
 }
 
 // With Web Locks and writable storage, deduplicate across tabs. Otherwise guard this invocation.

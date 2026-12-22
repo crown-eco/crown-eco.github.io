@@ -4,7 +4,7 @@
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-session-read.js?v=20261213-company-f5-v1"></script>
 <script src="form-direct-read.js?v=20261211-cloud-latency-v1"></script>
-<script src="./shared-site-config.js?v=20261221-crown-receipt-db-v1"></script>
+<script src="./shared-site-config.js?v=20261223-receipt-progress"></script>
 <script src="./form-read-wiring.js?v=20261211-cloud-latency-v1"></script>
 <script src="./shared-doc-auth-warm.js"></script>
 <meta charset="UTF-8">
@@ -1061,14 +1061,26 @@ async function submitSavedDocument_(operation, saved, payload, legacy, target) {
   if (!session || session.isAdmin === true || String(session.role || '').toLowerCase() === 'admin' ||
       saved.dummy_case || saved.command || !session.token) return false;
   var documents;
-  try { documents = await import('./document-command.mjs?v=20261213-s5c-doc-v1'); }
+  try { documents = await import('./document-command.mjs?v=20261223-receipt-progress'); }
   catch (error) { return false; }
+  var actor = session.staffId, token = session.token;
   var result = await documents.submitSavedDocument({operation,saved,payload,legacy,session,
     baseUrl:window.ECOPITA_ORDER_COMMAND?.baseUrl,site:config.siteSlot,group,fetcher:window.fetch.bind(window),
     makeId:function() { return crypto.randomUUID(); }});
   if (result.state === 'legacy') return true;
+  var processing = false;
+  if (operation === 'receipt' && result.state === 'pending' && result.receiptProcessing === true) {
+    try {
+      var stored = JSON.parse(localStorage.getItem('ecopita_session') || 'null');
+      processing = !!actor && [window.ECOPITA_SESSION, stored].every(function(current) {
+        return current?.staffId === actor && current.token === token &&
+          (current.expiresAt == null || Number(current.expiresAt) > Date.now());
+      });
+    } catch (_) { /* Keep the existing unconfirmed message. */ }
+  }
   document.getElementById("receipt_done_title").textContent = "✅ 領収書を保存しました";
   target.textContent = result.state === 'completed' ? '書類の送信が完了しました。' :
+    processing ? '送信処理中です。数分かかることがあります。再発行はしないでください。' :
     '送信状況を確認できませんでした。再発行せず、送信状況を確認してください。';
   return true;
 }
