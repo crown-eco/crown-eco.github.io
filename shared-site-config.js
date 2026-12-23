@@ -1,4 +1,5 @@
 window.ECOPITA_SITE = {"group":"crown","baseUrl":"https://crown-eco.github.io","reportPhotoEnabled":true};
+window.ECOPITA_SITE.orderDocumentRead = true;
 if (window.ECOPITA_SITE.group === 'main') window.ECOPITA_DOCUMENT_COMMAND = {enabled:true,siteSlot:'main',groupId:'main'};
 if (window.ECOPITA_SITE.group === 'main') window.ECOPITA_LATENCY_CLOUD_URL = 'https://portal-shadow-mhfanijn6a-an.a.run.app/v1/latency-browser';
 if (window.ECOPITA_SITE?.group === 'main') window.ECOPITA_ORDER_COMMAND = {enabled:true, mode:'primary', baseUrl:'https://portal-shadow-mhfanijn6a-an.a.run.app'};
