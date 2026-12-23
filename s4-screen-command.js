@@ -75,9 +75,14 @@
         Array.isArray(config.pilotStaff) && config.pilotStaff.length === 0 ? 'cloud' : 'unavailable';
     }
     if (requested === 'cloud' && ['estimate','expense'].includes(screen) && ['site_2','site_3'].includes(formSite?.siteSlot)) {
-      const group = screen === 'estimate' ? reportGroup(formSite,session) : screenGroup(formSite,session);
+      if (screen === 'estimate') {
+        if (Array.isArray(config.pilotStaff) && config.pilotStaff.length &&
+            !config.pilotStaff.map(String).includes(String(session?.staffId))) return 'gas';
+        const group = reportGroup(formSite,session);
+        return group && reportsByCloud(session,group) ? 'cloud' : 'gas';
+      }
+      const group = screenGroup(formSite,session);
       if (!group) return 'unavailable';
-      if (screen === 'estimate' && !reportsByCloud(session,group)) return 'gas';
       if (Array.isArray(config.pilotStaff) && config.pilotStaff.length && !config.pilotStaff.map(String).includes(String(session.staffId))) return 'gas';
       return 'cloud';
     }

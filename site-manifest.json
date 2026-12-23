@@ -221,8 +221,8 @@
     },
     {
       "path": "s4-screen-command.js",
-      "size": 60744,
-      "sha256": "a5f18dd08c07716ff2758b07ee5f4d03e56b691958cb68840589f5a3bbf7c6ca"
+      "size": 60945,
+      "sha256": "343b3bf25ec232b4b8cfc1ee6e29da427ce8568e9bfc74f035697f29794da1ad"
     },
     {
       "path": "expense-photo.js",
@@ -381,9 +381,9 @@
     },
     {
       "path": "s4-screen-command.js",
-      "source_commit": "4c1bd84fde0b8918b2636afff5000d8379e9827f",
-      "source_sha256": "3a9cd96635c9f5626745a7d9ac4612756c3fdd378ce73924e3a263e02f309eba",
-      "sha256": "a5f18dd08c07716ff2758b07ee5f4d03e56b691958cb68840589f5a3bbf7c6ca"
+      "source_commit": "8906c9f07723b1fdbbdbde9881894163d55e5f02",
+      "source_sha256": "4bbf2bf45a985514fe0f8724edc53b7a5fcba747baf8d31c1c9b587a28177b13",
+      "sha256": "343b3bf25ec232b4b8cfc1ee6e29da427ce8568e9bfc74f035697f29794da1ad"
     },
     {
       "path": "shared-auth.js",
