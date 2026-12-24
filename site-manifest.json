@@ -106,8 +106,8 @@
     },
     {
       "path": "invoice.html",
-      "size": 78672,
-      "sha256": "da57ab8e221128754e2f83f6fe78f68630c77f688e1cb6769e7caf9e0e10325c"
+      "size": 84359,
+      "sha256": "fe741cff7bc3d51c9e0d033e1ae2b1ceba21e84c09b8a8d0a48d18bf44a0651e"
     },
     {
       "path": "kanri-fix/index.html",
@@ -333,9 +333,9 @@
     },
     {
       "path": "invoice.html",
-      "source_commit": "1745dee77d140b993e6885a0959107bed9c029ba",
-      "source_sha256": "0aa26eeae2978af83d56428db4da6238ea7c45d28a2c9ed439702f7fd8753c99",
-      "sha256": "da57ab8e221128754e2f83f6fe78f68630c77f688e1cb6769e7caf9e0e10325c"
+      "source_commit": "842946de81b2a4d62a24916f82640db65b802cd1",
+      "source_sha256": "1e0356b317c68f7f963034c043cfff88b1c27c45269b8c96ad9c22f9d2fbaa00",
+      "sha256": "fe741cff7bc3d51c9e0d033e1ae2b1ceba21e84c09b8a8d0a48d18bf44a0651e"
     },
     {
       "path": "login.html",

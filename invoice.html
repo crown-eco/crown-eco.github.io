@@ -136,6 +136,7 @@ body{font-family:'Noto Sans JP',sans-serif;background:var(--bg);color:var(--text
       <div class="card-title">請求書の元データを選択<br><span style="font-size:.8rem;color:var(--text-sub);font-weight:400">複数選択で合算できます</span></div>
       <div id="step2_empty_notice" class="hidden" style="background:#fff3e0;border:2px solid #ff9800;border-radius:8px;padding:12px;margin-bottom:12px;font-size:.9rem;color:var(--orange);font-weight:600;text-align:center">元になる見積／契約は見つかりませんでした。<br>「一から作る」で請求書を作成できます。</div>
       <div id="select_list"></div>
+      <div id="quote_selection_error" class="error-msg" role="alert"></div>
       <div id="selection_summary" class="selection-summary hidden">
         <div>選択中: <span id="sel_count">0</span>件</div>
         <div class="total">合計: <span id="sel_total">¥0</span>（税込）</div>
@@ -502,7 +503,20 @@ function renderSelection(caseId, contracts, versions) {
     list.appendChild(item);
   });
 
+  // 同じ見積が複数行あるときは明細まで一致した行だけまとめる。明細の並びは維持する。
+  function detailKey(value) {
+    if (Array.isArray(value)) return '[' + value.map(detailKey).join(',') + ']';
+    if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(function(k) {
+      return JSON.stringify(k) + ':' + detailKey(value[k]);
+    }).join(',') + '}';
+    return JSON.stringify(value);
+  }
+  var seen = new Set();
+  document.getElementById('quote_selection_error').style.display = 'none';
   versions.forEach(function(v) {
+    var key = detailKey([invoiceQuoteKey(v.doc_type, v.ver), v.items || []]);
+    if (seen.has(key)) return;
+    seen.add(key);
     var dtDisp = v.doc_type === '見積書' ? '修理見積書' : v.doc_type;
     var vItems = v.items || [];
     var vSaved = ECOPITA_CUSTOMER_TAX.saved(vItems);
@@ -538,12 +552,27 @@ function renderSelection(caseId, contracts, versions) {
   document.getElementById('step2').scrollIntoView({ behavior: 'smooth' });
 }
 
+function invoiceQuoteKey(type, ver) {
+  var raw = String(ver == null ? '' : ver);
+  var normalized = raw.replace(/第|版/g, '').trim();
+  return JSON.stringify([type, /^[1-9][0-9]{0,8}$/.test(normalized) ? normalized : raw]);
+}
+
 function toggleSelect(el, idx) {
+  document.getElementById('quote_selection_error').style.display = 'none';
   var pos = selections.indexOf(idx);
   if (pos > -1) {
     selections.splice(pos, 1);
     el.classList.remove('selected');
   } else {
+    var current = allItems[idx];
+    if (current.type === 'version' && selections.some(function(i) {
+      var other = allItems[i];
+      return other.type === 'version' && invoiceQuoteKey(other.quote_type, other.quote_ver) === invoiceQuoteKey(current.quote_type, current.quote_ver);
+    })) {
+      showError('quote_selection_error', '同じ種別・版の見積書で明細が異なります。重ねて選べないため、元の見積書をご確認ください。');
+      return;
+    }
     selections.push(idx);
     el.classList.add('selected');
   }
@@ -1062,6 +1091,7 @@ function showPreview() {
     h += '</div>';
   }
 
+  delete window._invoicePendingReviewed;
   document.getElementById('preview_content').innerHTML = h;
   // 入力画面を全て隠して確認画面のみ表示
   document.getElementById('step1').classList.add('hidden');
@@ -1142,6 +1172,21 @@ function invoiceSubmissionPrepare_(payload) {
   if (raw) {
     var existing = JSON.parse(raw);
     if (!existing || existing.case_id !== payload.case_id || !existing.payload || !/^[0-9a-f-]{36}$/i.test(existing.payload.doc_submission_id || '')) throw invoiceSubmissionError_('前回の請求書発行情報を確認できません。運営に連絡してください。');
+    // Only a never-dispatched draft may change under its original number.
+    if (existing.version === 1 && existing.phase2_sent === false &&
+        !existing.prepared && !existing.async_payload && !existing.sales_progress_mode &&
+        !existing.h5 && !existing.h5Fallback && !existing.cloud_attempted &&
+        !window.hasF4DocumentStatus_?.('invoice') &&
+        window._invoicePendingReviewed !== existing.payload.doc_submission_id &&
+        existing.payload.issue_as_staff_id === payload.issue_as_staff_id &&
+        existing.payload.staff_id === payload.staff_id && existing.payload.case_id === payload.case_id &&
+        !invoiceSubmissionSameInput_(payload, existing.payload)) {
+      payload.doc_submission_id = existing.payload.doc_submission_id;
+      if (existing.payload.doc_submission_after_ms != null) payload.doc_submission_after_ms = existing.payload.doc_submission_after_ms;
+      existing.payload = payload;
+      existing.saved_at_ms = Date.now();
+      return invoiceSubmissionSave_(existing);
+    }
     return existing;
   }
   if (!window.crypto || typeof window.crypto.randomUUID !== 'function') throw invoiceSubmissionError_('このブラウザでは安全な送信情報を作成できません。ブラウザを更新してください。');
@@ -1159,9 +1204,34 @@ function invoiceSubmissionStatusPayload_(pending) {
   return statusPayload;
 }
 
-async function invoiceSubmissionCheck_(pending) {
+function invoiceRejectionMessage_(result) {
+  if (result?.reason === 'invoice_number_unavailable') return 'この番号は使えません。入力を残したまま運営へ連絡してください。';
+  if (result?.reason === 'invoice_split_limit') return '分割回数が上限を超えています。入力を残したまま運営へ連絡してください。';
+  if (result?.reason === 'attachment_scope_unavailable') return '担当を確認できません。入力を残したまま少し待ってもう一度お試しください。';
+  if (result?.reason === 'invoice_sales_cloud_only') return '画面を読み込み直して、同じ受付番号でもう一度お試しください。';
+  return '';
+}
+
+function invoiceCheckSession_(token, staff) {
+  var session = window.ECOPITA_SESSION;
+  var current = JSON.parse(localStorage.getItem('ecopita_session') || 'null');
+  function active(s) {
+    return s && s.token === token && s.staffId === staff &&
+      (s.expiresAt == null || Number.isFinite(Number(s.expiresAt)) && Number(s.expiresAt) > Date.now());
+  }
+  var sameStaff = current && current.staffId === staff && current.token &&
+    (current.expiresAt == null || Number(current.expiresAt) > Date.now());
+  if (!token || !staff || !active(session) || !sameStaff ||
+      (window.ECOPITA_DOCUMENT_F4?.invoice === true && !active(current))) {
+    throw invoiceSubmissionError_('ログイン状態を確認できません。同じ担当者でログインし直してください。');
+  }
+}
+
+async function invoiceSubmissionCheck_(pending, token) {
   if (!pending.phase2_sent && Date.now() - pending.saved_at_ms <= 48 * 60 * 60 * 1000) return;
   var response = await gasCall(invoiceSubmissionStatusPayload_(pending), { mode: 'lookup', url: GAS_URL });
+  invoiceCheckSession_(token, pending.payload.staff_id);
+  if (invoiceRejectionMessage_(response)) throw invoiceSubmissionError_(invoiceRejectionMessage_(response));
   if (!response || response.ok !== true) throw invoiceSubmissionError_('前回の請求書発行結果を確認できませんでした。もう一度お試しください。');
   if (response.found === true && response.state === 'done') {
     invoiceSubmissionComplete_(pending);
@@ -1380,12 +1450,16 @@ async function issueInvoice() {
   var screenTiming = window.ECOPITA_SCREEN_LATENCY && window.ECOPITA_SCREEN_LATENCY.begin();
   var measuredResponse;
   try {
+    var submitToken = window.ECOPITA_SESSION?.token;
+    invoiceCheckSession_(submitToken, payload.staff_id);
     var pendingInvoice = invoiceSubmissionPrepare_(payload);
+    invoiceCheckSession_(submitToken, pendingInvoice.payload.staff_id);
     if (!invoiceSubmissionSameInput_(payload, pendingInvoice.payload) && window._invoicePendingReviewed !== pendingInvoice.payload.doc_submission_id) {
       invoiceShowPendingPreview_(pendingInvoice);
       btn.disabled = false; btn.textContent = '前回の内容で再送'; return;
     }
-    await invoiceSubmissionCheck_(pendingInvoice);
+    await invoiceSubmissionCheck_(pendingInvoice, submitToken);
+    invoiceCheckSession_(submitToken, pendingInvoice.payload.staff_id);
     // Repeated clicks and page reloads use the first payload, including the sales choice.
     payload = JSON.parse(JSON.stringify(pendingInvoice.payload));
     writeUriage = payload.write_uriage === true;
@@ -1395,9 +1469,13 @@ async function issueInvoice() {
     if (!r) {
       r = await gasCall(payload, {mode:'submit', url:GAS_URL});
       measuredResponse = r;
+      invoiceCheckSession_(submitToken, pendingInvoice.payload.staff_id);
+      if (localStorage.getItem(invoiceSubmissionKey_(pendingInvoice.case_id)) !== JSON.stringify(pendingInvoice)) {
+        throw invoiceSubmissionError_('送信情報が変更されました。画面を開き直してください。');
+      }
     }
     if (!r.ok) {
-      showError('preview_error', r.error || '発行に失敗しました');
+      showError('preview_error', invoiceRejectionMessage_(r) || r.error || '発行に失敗しました');
       btn.disabled = false; btn.textContent = '📑 発行する';
       return;
     }
@@ -1419,7 +1497,7 @@ async function issueInvoice() {
       salesCommitted = outcome.salesCommitted === true;
       asyncResult = outcome.phase2Result;
       if (!salesCommitted && (!asyncResult || asyncResult.ok !== true)) {
-        showError('preview_error', '売上の記録状況を確認できませんでした。もう一度お試しください。');
+        showError('preview_error', invoiceRejectionMessage_(asyncResult) || '売上の記録状況を確認できませんでした。もう一度お試しください。');
         btn.disabled = false; btn.textContent = '📑 発行する';
         return;
       }
@@ -1429,7 +1507,7 @@ async function issueInvoice() {
     } else if (statusMode) {
       asyncResult = await gasCall(asyncPayload, { mode: 'submit', url: GAS_URL });
       if (!asyncResult || asyncResult.ok !== true) {
-        showError('preview_error', '売上の記録状況を確認できませんでした。もう一度お試しください。');
+        showError('preview_error', invoiceRejectionMessage_(asyncResult) || '売上の記録状況を確認できませんでした。もう一度お試しください。');
         btn.disabled = false; btn.textContent = '📑 発行する';
         return;
       }
@@ -1474,6 +1552,17 @@ async function issueInvoice() {
       .then(function(res) {
         if (res && res.ok === true) invoiceSubmissionComplete_(pendingInvoice);
         if (res && res.ok === false) {
+          var message = invoiceRejectionMessage_(res);
+          if (message) {
+            invoiceCheckSession_(submitToken, pendingInvoice.payload.staff_id);
+            var saved = JSON.parse(localStorage.getItem(invoiceSubmissionKey_(pendingInvoice.case_id)) || 'null');
+            if (saved?.payload?.doc_submission_id !== pendingInvoice.payload.doc_submission_id) return;
+            document.getElementById('step4').classList.add('hidden');
+            document.getElementById('step_preview').classList.remove('hidden');
+            showError('preview_error', message);
+            btn.disabled = false; btn.textContent = '📑 発行する';
+            return;
+          }
           fetch(GAS_URL, { method: 'POST', body: JSON.stringify({
             form_type: 'async_fail_report',
             case_id: searchCaseId, reason: 'generate_doc_async returned not-ok'
