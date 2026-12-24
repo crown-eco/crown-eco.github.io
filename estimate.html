@@ -1582,15 +1582,24 @@ function reportUpdateInvoiceAmount_() {
   document.getElementById('report_invoice_amount').textContent = value ? '請求書の金額: ¥' + Number(value.source.total).toLocaleString() + ' ／ 今回の報告: ¥' + Number(value.total).toLocaleString() : '';
 }
 
+// 写真を準備できない理由ごとに、次にする事が分かる文を出す。理由が分からない時は決めつけない。
+function reportSlipPhotoFailureMessage_(reason) {
+  if (reason === 'case_owner_mismatch') return '写真の問題ではありません。この案件は、別の方が担当として登録されているため報告できません。担当の方が報告するか、担当を変更してから、もう一度写真を選んでください。';
+  if (reason === 'session_invalid') return 'ログインの有効期限が切れています。もう一度ログインしてから、写真を選び直してください。';
+  if (reason === 'photo_case_invalid') return '案件番号を確認できません。案件番号を確かめてから、写真を選び直してください。';
+  if (reason === 'photo_unreadable') return 'この写真を読み込めませんでした。撮り直すか、別の写真を選んでください。';
+  return '写真を準備できませんでした。電波の良い所で、写真を選び直してください。何度も出る時は、この画面の写しを運営へ送ってください。';
+}
+
 async function reportStageSlipPhoto_(caseId, photo, stillSelected) {
   if (window.REPORT_PHOTO_CLOUD_STAGE !== true) return photo;
   if (!isCleanCaseIdClient_(caseId)) throw new Error('photo_case_invalid');
   var sessionToken = reportAttachmentSession_();
-  if (!sessionToken) throw new Error('photo_authorization_unavailable');
+  if (!sessionToken) throw new Error('session_invalid');
   var grant = await reportAttachmentCall_({form_type:'report_attachment_status', case_id:caseId, report_photo_action:'grant'});
   if (!stillSelected() || sessionToken !== reportAttachmentSession_()) return null;
   if (grant && grant.ok === true && grant.report_photo_enabled === false) return photo;
-  if (!grant || grant.ok !== true || typeof grant.report_photo_grant !== 'string' || !grant.report_photo_grant) throw new Error('photo_grant_unavailable');
+  if (!grant || grant.ok !== true || typeof grant.report_photo_grant !== 'string' || !grant.report_photo_grant) throw new Error(grant && grant.ok === false && /^(case_owner_mismatch|session_invalid)$/.test(grant.reason) ? grant.reason : 'photo_grant_unavailable');
   var url = new URL(grant.report_photo_stage_url);
   if (url.protocol !== 'https:' || url.pathname !== '/v1/consent-photo/stage' || url.search || url.hash || url.username || url.password) throw new Error('photo_stage_url_invalid');
   var controller = new AbortController();
@@ -1617,6 +1626,7 @@ async function reportSelectSlipPhoto_(input) {
   var status = document.getElementById('report_slip_photo_status'); status.textContent = '写真を準備しています…';
   var preview = document.getElementById('report_slip_photo_preview');
   preview.style.display = 'none'; preview.removeAttribute('src');
+  var failure = 'photo_unreadable';
   try {
     var photo = await window.ECOPITA_CONSENT_PHOTO.compress(file);
     var raw = atob(photo.data), bytes = new Uint8Array(raw.length);
@@ -1627,13 +1637,14 @@ async function reportSelectSlipPhoto_(input) {
     var sha256 = Array.from(new Uint8Array(hash)).map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
     preview.src = 'data:' + photo.mime + ';base64,' + photo.data; preview.style.display = 'block';
     status.textContent = '写真を確認しています…';
+    failure = '';
     var staged = await reportStageSlipPhoto_(caseId, {mime:photo.mime,base64:photo.data,sha256:sha256}, stillSelected);
     if (!stillSelected()) return;
     if (!staged) throw new Error('photo_authorization_unavailable');
     s.photo = staged;
     status.textContent = '文字と金額が読めることをご確認ください。';
-  } catch (_) {
-    if (stillSelected()) status.textContent = '写真を準備できませんでした。接続を確認し、写真を選び直してください。';
+  } catch (error) {
+    if (stillSelected()) status.textContent = reportSlipPhotoFailureMessage_(failure || (error && error.message));
   } finally {
     if (selection === s.photoSelection) { s.photoBusy = false; input.value = ''; }
   }
