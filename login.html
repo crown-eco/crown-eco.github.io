@@ -579,6 +579,38 @@ function showTotpConfirm() {
   document.getElementById('totpError').style.display = 'none';
 }
 
+// 登録の完了とログインの完了を分ける。保存済みの別の札には触れない。
+function returnToPin_(message) {
+  stopCountdown();
+  _totpPassToken = _totpStaffId = _totpMode = _totpDisplayName = _totpRole = '';
+  _s6LoginRoute = 'gas';
+  _s6LegacySetup = false;
+  _s6CompanyChallenge = null;
+  window._ecopitaRewardHidden = false;
+  _ecopitaCanUseRm = _ecopitaGroupAdmin = false;
+  _ecopitaCasePrefixes = [];
+  _ecopitaAdminGroupIds = [];
+  _ecopitaGroupId = 'main';
+  _ecopitaGroupSiteUrl = '';
+  ['staffId', 'pin', 'lwOtcInput', 'totpInput'].forEach(function(id) {
+    document.getElementById(id).value = '';
+  });
+  var qr = document.getElementById('qrcode-container');
+  qr.textContent = '';
+  qr.title = '';
+  document.getElementById('secretText').textContent = '';
+  ['lwOtcError', 'totpError'].forEach(function(id) {
+    var el = document.getElementById(id);
+    el.textContent = '';
+    el.style.display = 'none';
+  });
+  showScreen_('screen-login');
+  var notice = document.getElementById('loginErr');
+  notice.textContent = message;
+  notice.classList.add('on');
+  document.getElementById('staffId').focus();
+}
+
 // TOTP送信
 async function submitTotp() {
   if (_totpSubmitting || _currentScreen !== 'screen-totp') return;
@@ -608,6 +640,14 @@ async function submitTotp() {
         : res.reason === 'invalid' ? 'コードが違います。' + (cloudTotp ? '' : '残り' + (res.remainTry || '?') + '回') : 'エラー（' + res.reason + '）';
       showErr_('totpError', msg);
       document.getElementById('totpInput').value = '';
+      return;
+    }
+    if (res.login_required === true) {
+      returnToPin_('登録できました。もう一度ログインしてください。');
+      return;
+    }
+    if (typeof res.token !== 'string' || !res.token.trim()) {
+      returnToPin_('もう一度ログインしてください。');
       return;
     }
     stopCountdown();

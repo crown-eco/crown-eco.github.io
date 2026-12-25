@@ -116,8 +116,8 @@
     },
     {
       "path": "login.html",
-      "size": 32791,
-      "sha256": "3aae484b94e2b43f7c1fcf9bd149db1f68d94360ced67f6fcee12bec31db1f62"
+      "size": 34241,
+      "sha256": "5c366cd5a13fef69b3444f653653c0b0987b3fdd5a7098c79aca3d598c660687"
     },
     {
       "path": "main-screen-f5.js",
@@ -339,9 +339,9 @@
     },
     {
       "path": "login.html",
-      "source_commit": "798cb97e4f78f03019755629e8c21427ea5a8c62",
-      "source_sha256": "5389e8cf3b6eccf028b977d1ce33d1144ea7838de3e9ac21263fb1fa790160d2",
-      "sha256": "3aae484b94e2b43f7c1fcf9bd149db1f68d94360ced67f6fcee12bec31db1f62"
+      "source_commit": "7c9be69b98d3f7a3aaf4095bf6cb30f4643bd14f",
+      "source_sha256": "015b2911c62e865a969a27d2d7b65314d230fffe0f3dd6fca45d27e730636d04",
+      "sha256": "5c366cd5a13fef69b3444f653653c0b0987b3fdd5a7098c79aca3d598c660687"
     },
     {
       "path": "main-screen-f5.js",
