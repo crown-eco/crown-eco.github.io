@@ -544,21 +544,36 @@ function receiptProgress_(channel, text) {
   el.textContent = (channel === 'paper' ? '紙伝票　' : '領収書　') + text;
 }
 
+function receiptOptions_(flags, group) {
+  const table = flags?.receiptKinds;
+  if (!table || typeof table !== 'object' || Array.isArray(table) ||
+      !Object.hasOwn(table, group)) return;
+  const row = table[group];
+  const issue = ['first','subsequent','split','aggregate','reissue','proxy'];
+  if (!row || typeof row !== 'object' || Array.isArray(row) ||
+      Object.keys(row).some(k => ![...issue,'paper'].includes(k) || typeof row[k] !== 'boolean')) return;
+  if (issue.every(k => Object.hasOwn(row,k) && row[k] === true)) return row;
+  if (row.paper === true) return {paper:true};
+}
 async function receiptG7_(channel, payload = null, lookup = null, resumeKey = null) {
   const flags = window.ECOPITA_DOCUMENT_F4 || {};
   const group = window.ECOPITA_SITE?.group;
   const session = window.ECOPITA_SESSION;
   const admin = session?.isAdmin === true || String(session?.role).toLowerCase() === 'admin';
-  const options = flags.receiptKinds?.[group];
+  const options = receiptOptions_(flags, group);
   const kinds = payload ? receiptKinds_(payload, lookup, admin) : [];
   const enabled = !!payload && kinds.some(k => options?.[k] === true);
   const legacy = {state:'legacy'}, fail = {state:'failed'};
   const slot = typeof group === 'string' && group !== 'main' && /^[a-z][a-z0-9_-]{0,31}$/.test(group) ? 'site_2' : null;
   const site = window.ECOPITA_DOCUMENT_COMMAND;
+  if (options && (window.ECOPITA_FORM_READ_SITE?.groupId !== group ||
+      window.ECOPITA_FORM_READ_SITE.siteSlot !== slot || window.ECOPITA_SITE.baseUrl !== window.location.origin)) return fail;
+  if (options && (site?.enabled !== true || site.siteSlot !== slot || site.groupId !== group ||
+      (session?.groupId && session.groupId !== group))) return fail;
   const token = session?.token, actor = session?.staffId;
   const current = () => window.ECOPITA_SESSION?.token === token && window.ECOPITA_SESSION?.staffId === actor &&
     window.ECOPITA_SITE?.group === group;
-  if (options && session?.groupId && session.groupId !== group) return fail;
+  if (flags.receiptKinds && session?.groupId && session.groupId !== group) return fail;
   if (!token || !actor || !slot || site?.siteSlot !== slot || site.groupId !== group)
     return enabled || options ? fail : legacy;
   const prefix = 'receipt.g7.' + group + '.' + channel + '.';
@@ -591,6 +606,9 @@ async function receiptG7_(channel, payload = null, lookup = null, resumeKey = nu
     if (typeof base !== 'string' || !/^https:\/\/[^/?#]+$/.test(base)) return fail;
     const endpoint = base + '/interface/f5/command/';
     const record = raw ? JSON.parse(raw) : {operationId:'07f4c207-' + crypto.randomUUID().slice(9)};
+    // A refused or unanswered admission may still reach the DB late. Resend under the same number, never a new one:
+    // the DB admits one receipt per number, whichever request arrives first.
+    let prior = !!raw, resend = prior && enabled && record.accepted !== true;
     const id = record.operationId;
     if (!/^07f4c207-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) || record.fallback) return fail;
     const save = () => {
@@ -614,13 +632,17 @@ async function receiptG7_(channel, payload = null, lookup = null, resumeKey = nu
       } catch { return {}; }
     }
     let reply = {};
-    if (!raw) {
+    const submit = async () => {
       const input = {...payload,email:payload.email || '',cc_emails:payload.cc_emails || []};
       for (const k of ['sessionToken','orig_case_id','original_case_id','doc_f4_operation_id','doc_f4_fallback_permit']) delete input[k];
       const selection = {operation:'receipt',reference:{case_id:input.case_id},email:input.email,cc_emails:input.cc_emails,
         input:{...input,receipt_action:channel === 'paper' ? 'paper' : admin ? 'proxy' : 'issue', receipt_kinds:kinds}};
+      record.clientRequestId ??= crypto.randomUUID();
       save();
-      reply = await request({operationId:id,clientRequestId:crypto.randomUUID(),payload:selection});
+      return request({operationId:id,clientRequestId:record.clientRequestId,payload:selection});
+    };
+    if (!raw) {
+      reply = await submit();
       const v = reply.value;
       if (!current()) return fail;
       if (channel === 'issue' && !admin && flags.gasFallback === true && reply.status === 503 &&
@@ -630,12 +652,26 @@ async function receiptG7_(channel, payload = null, lookup = null, resumeKey = nu
         return {state:'legacy',operationId:id,fallbackPermit:v.fallbackPermit,forget};
       }
     }
-    const finish = state => ({state,prior:!!raw,accepted:record.accepted === true});
+    const finish = state => ({state,prior,accepted:record.accepted === true});
     for (let count = 0; current(); count++) {
       const v = reply.value;
       if (v?.state === 'completed' && reply.status === 200) {
         forget();
         return finish('completed');
+      }
+      if (reply.status === 423 && v?.state === 'hold' && v.reason === 'manual_required') {
+        if (v.receiptReleased === true) {
+          forget();
+          return finish('released');
+        }
+        return finish('manual');
+      }
+      if (resend && reply.status === 403) {
+        resend = false;
+        reply = await submit();
+        if ([200,202].includes(reply.status)) prior = false;
+        else if (reply.status === 409 && current()) reply = await request();
+        continue;
       }
       if (['denied','invalid','conflict','failed','manual'].includes(v?.state) || v?.reason === 'manual_required' ||
           [400,401,403,409,422].includes(reply.status)) {
@@ -648,7 +684,7 @@ async function receiptG7_(channel, payload = null, lookup = null, resumeKey = nu
         save();
         receiptProgress_(channel,'受け付けました。状況を確認しています。');
       }
-      if (count === 8) break;
+      if (count >= 8) break;
       if (!raw || count) await new Promise(resolve => setTimeout(resolve, Math.min(2500 + count * 500,5000)));
       if (!current()) return fail;
       reply = await request();
@@ -663,6 +699,8 @@ async function receiptG7_(channel, payload = null, lookup = null, resumeKey = nu
 }
 
 function receiptMessage_(result) {
+  if (result.state === 'manual') return '管理者に確認してください';
+  if (result.state === 'released') return '受付期限が切れました。画面を読み込み直してください。';
   if (result.state === 'busy') return '状況を確認しています。';
   if (result.state === 'pending' && result.accepted) return receiptLater_;
   if (result.state === 'completed') return result.prior ? '前回の処理が完了しました。' : '処理が完了しました。';
@@ -1124,7 +1162,7 @@ async function issueReceipt() {
 
   try {
     var priorF4 = window.hasF4DocumentStatus_?.('receipt');
-    if (priorF4 && window.ECOPITA_DOCUMENT_F4?.receiptKinds) {
+    if (priorF4 && receiptOptions_(window.ECOPITA_DOCUMENT_F4,window.ECOPITA_SITE?.group)?.first) {
       showError('preview_error',receiptFailure_);
       btn.disabled = false;
       btn.textContent = '🧾 発行する';
@@ -1132,7 +1170,7 @@ async function issueReceipt() {
     }
     var f4 = await receiptG7_('issue',payload,receiptLookup);
     // An earlier F4 operation may only be resumed by the existing adapter.
-    if (f4.state === 'legacy' && !f4.fallbackPermit && !window.ECOPITA_DOCUMENT_F4?.receiptKinds &&
+    if (f4.state === 'legacy' && !f4.fallbackPermit && !receiptOptions_(window.ECOPITA_DOCUMENT_F4,window.ECOPITA_SITE?.group)?.first &&
         (window.hasF4DocumentStatus_?.('receipt') || window.ECOPITA_DOCUMENT_F4?.receipt === true)) {
       var documents = await import('./document-command.mjs?v=20261220-f4-1812');
       f4 = await documents.submitF4DocumentFromPage('receipt',payload,function(){receiptProgress_('issue','受け付けました。');});
