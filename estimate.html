@@ -1169,7 +1169,7 @@ function reportSavePendingEnvelope_(envelope) {
 }
 
 function reportBusinessSubmissionKey_(payload, photoSafe) {
-  var business = photoSafe || reportWriteRoute()==='cloud' ? reportPendingSafePayload_(payload) : Object.assign({},payload);
+  var business = photoSafe || reportWriteRoute()==='cloud' || reportGasRecovery_(payload.case_id) ? reportPendingSafePayload_(payload) : Object.assign({},payload);
   [
     'sessionToken', 'report_submission_at', 'report_submission_token', 'report_submission_case_id',
     'confirm_new_report', 'async_report_id', 'async_uriage_error', 'report_attachment_operation_id'
@@ -1223,6 +1223,15 @@ function reportPreparePendingSubmission_(payload, nowMs, previousSent, completed
     payload: payload,
     sent: false
   };
+  // Editing a still-live GAS submission can change its ID, never its transport.
+  if (previousSent && existing.documentRoute &&
+      (existing.documentRoute !== 'gas' || !reportDocumentOwner_(payload,existing.documentGroup) ||
+       reportSentOnPage_.has(existing.payload.report_submission_token)))
+    throw new Error('送信情報が変更されました。前回の送信結果を確認してください。');
+  if (existing?.documentRoute) {
+    envelope.documentRoute = existing.documentRoute;
+    envelope.documentGroup = existing.documentGroup;
+  }
   reportSavePendingEnvelope_(envelope);
   if (completedToken) delete reportStagedPhotoNonceMemory_[completedToken];
   return payload;
@@ -1370,6 +1379,9 @@ function reportReplacePendingSubmission_(payload, response, fromStatus, nowMs) {
       || current.payload.report_submission_at !== payload.report_submission_at) {
     throw new Error('送信情報が変更されました。前回の送信結果を確認してください。');
   }
+  if (current.documentRoute && (current.documentRoute !== 'gas' || current.intake_id ||
+      !reportDocumentOwner_(current.payload,current.documentGroup) ||
+      reportSentOnPage_.has(current.payload.report_submission_token))) return null;
   var stamp = String(current.payload.report_submission_at || '');
   var oldMs = Date.UTC(Number(stamp.slice(0,4)), Number(stamp.slice(4,6))-1, Number(stamp.slice(6,8)),
     Number(stamp.slice(8,10))-9, Number(stamp.slice(10,12)), Number(stamp.slice(12,14)));
@@ -1391,7 +1403,12 @@ function reportReplacePendingSubmission_(payload, response, fromStatus, nowMs) {
   var memoryPhoto = reportAttachmentUi_.caseId === next.case_id && reportAttachmentUi_.photo;
   if (photo && supplied && supplied.sha256 === photo.sha256 && supplied.base64) photo.base64 = supplied.base64;
   else if (photo && memoryPhoto && memoryPhoto.sha256 === photo.sha256 && memoryPhoto.base64) photo.base64 = memoryPhoto.base64;
-  reportSavePendingEnvelope_({version:1,case_id:next.case_id,saved_at_ms:currentMs,payload:next,sent:false,replacement:true});
+  var replacement = {version:1,case_id:next.case_id,saved_at_ms:currentMs,payload:next,sent:false,replacement:true};
+  if (current.documentRoute === 'gas') {
+    replacement.documentRoute = 'gas';
+    replacement.documentGroup = current.documentGroup;
+  }
+  reportSavePendingEnvelope_(replacement);
   window._pendingPayload = next;
   return next;
 }
@@ -1443,14 +1460,21 @@ async function reportAttachmentCall_(body) {
       var submissionId = body.client_submission_id || body.report_submission_token;
       if (submissionId) Object.assign(selectors,{route:'report',client_submission_id:submissionId});
     }
-    var read = reportS4Read_(body.form_type,selectors);
+    var pinned = body.form_type === 'report_attachment_status' && reportDocumentReceipt_(body.case_id)?.documentRoute === 'gas';
+    var readSession = pinned && window.ECOPITA_SESSION;
+    var read = !pinned && reportS4Read_(body.form_type,selectors);
     if (read) return (await read).json();
   }
   body = Object.assign({}, body, { sessionToken: reportAttachmentSession_() });
   var response = await gasReadFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify(body) });
   if (body.form_type === 'report_attachment_status' && !body.report_photo_action && (response.ok === false || response.status >= 400))
     throw Error('前回の送信結果を確認できませんでした。もう一度送信ボタンを押してください。');
-  return response.json();
+  if (!pinned) return response.json();
+  var reply = await response.json();
+  if (window.ECOPITA_SESSION !== readSession || body.sessionToken !== reportAttachmentSession_() ||
+      reportDocumentReceipt_(body.case_id)?.payload.report_submission_token !== submissionId)
+    throw new Error('送信情報が変更されました。前回の送信結果を確認してください。');
+  return reply;
 }
 
 // 手入力の案件番号は送信ボタンまで P.case_id に入らないので、入力欄から読む
@@ -1754,7 +1778,7 @@ async function reportCheckPendingResult_(caseId, expectedPayload) {
 }
 
 function reportAutoRecoverPending_() {
-  if (reportWriteRoute() !== 'gas') return;
+  if (!reportCanRecoverHere_()) return;
   if (document.visibilityState === 'hidden') return;
   if (reportSendInFlight_) { reportAutoRecoveryQueued_ = true; return; }
   if (reportRecoveryPromise_) return reportRecoveryPromise_;
@@ -1978,6 +2002,18 @@ async function reportConfirmPhotoRetry_(payload, retry) {
 var reportFormEdited_ = false;
 async function reportRecoverPending_(caseId, submitIntent) {
   var pending = reportReadPendingSubmission_(caseId, Date.now());
+  if (pending?.documentRoute) {
+    var prior = pending.payload, token = prior.report_submission_token;
+    var session = window.ECOPITA_SESSION, auth = reportAttachmentSession_();
+    if (pending.documentRoute !== 'gas' || pending.intake_id && !prior.report_attachment ||
+        !reportDocumentOwner_(prior,pending.documentGroup) ||
+        reportSentOnPage_.has(token) ||
+        await reportCloudClient_().hasPending('report',reportCloudIdentity_(prior),token) ||
+        window.ECOPITA_SESSION !== session || reportAttachmentSession_() !== auth ||
+        reportSentOnPage_.has(token) || !reportDocumentOwner_(prior,pending.documentGroup) ||
+        JSON.stringify(reportDocumentReceipt_(caseId)) !== JSON.stringify(pending))
+      throw new Error('前回の送信結果を確認してください。');
+  }
   var staged = pending && reportStagedPhoto_(pending.payload);
   var unsentWithoutNonce = staged && !pending.sent && !pending.intake_id && !reportStagedNonce_(pending.payload, staged);
   if (pending && !unsentWithoutNonce && !pending.sent && pending.replacement === true && Date.now() - pending.saved_at_ms <= REPORT_PENDING_MAX_AGE_MS_) {
@@ -3837,6 +3873,10 @@ function reportTrackFormEdit_(event) {
 async function submitReport() {
   if (reportSendInFlight_ || reportCloudSending) return;
   var writeRoute = reportWriteRoute();
+  try {
+    var savedRoute = reportDocumentReceipt_(reportAttachmentCase_())?.documentRoute;
+    if (savedRoute) writeRoute = savedRoute;
+  } catch (error) { alert(error.message); return; }
   if (writeRoute === 'status') {
     var pending = reportReadPendingSubmission_(reportAttachmentCase_(), Date.now());
     if (pending && pending.payload) reportShowPreparedPreview_(pending.payload, true);
@@ -4232,7 +4272,7 @@ function reportShowPreparedPreview_(payload, showUnconfirmed) {
 
 function reportWarmAuth_() {
   try {
-    if (reportWriteRoute() !== 'gas') return;
+    if (!reportCanRecoverHere_()) return;
     var token = reportAttachmentSession_();
     var now = Date.now();
     if (!token || (reportWarmAuth_.token === token && now - reportWarmAuth_.at <= 240000)) return;
@@ -4665,9 +4705,93 @@ async function reportClearRejectedDraftForEdit_(payload) {
     if (result.state === 'relogin') window.ECOPITA_RELOGIN?.();
     throw new Error('前回の送信結果を確認してください。');
   }
+  // A retained Cloud ID must not become a fresh GAS request after an edit.
+  if (phase === 'rejected' && (reportDocumentEnabled_() || earlier.documentRoute === 'cloud') &&
+      reportNeedsDocument_(payload)) return;
   if (!await client.wasRejected('report',identity)) throw new Error('前回の送信結果を確認してください。');
   if (!reportClearPendingSubmission_(earlier.payload,undefined,undefined,true)) throw new Error('前回の送信結果を確認してください。');
 }
+
+// Only the two company report screens use this temporary document route.
+// Keep the decision outside the submitted business data and its digest.
+function reportDocumentSite_() {
+  return ['site_2','site_3'].includes(window.ECOPITA_FORM_READ_SITE?.siteSlot);
+}
+
+function reportDocumentEnabled_() {
+  return reportDocumentSite_() && window.ECOPITA_S4_SCREENS?.reportDocumentGas === true && reportWriteRoute() === 'cloud';
+}
+
+function reportNeedsDocument_(p) {
+  return p.contract_status === '完工（請求書あり）' ||
+    p.report_attachment?.mode === 'selected_invoice' ||
+    p.report_attachment?.mode === 'auto_invoice' ||
+    p.auto_issue_invoice === true ||
+    (p.has_estimate === true && Array.isArray(p.estimate_repairs) && p.estimate_repairs.length > 0) ||
+    (p.has_diag_estimate === true && !!p.diag_estimate_fee);
+}
+
+function reportDocumentOwner_(p, group) {
+  var site = window.ECOPITA_FORM_READ_SITE, session = window.ECOPITA_SESSION;
+  return reportDocumentSite_() && group && group !== 'main' && group === site.groupId &&
+    group === reportScreenGroup_() && group === session?.groupId && !!session.token &&
+    /^\d{1,4}$/.test(String(p.staff_id)) && String(p.staff_id).padStart(4,'0') === String(session.staffId) &&
+    p.case_id === reportAttachmentCase_() && p.report_submission_case_id === p.case_id;
+}
+
+function reportDocumentReceipt_(caseId) {
+  if (!caseId || !reportDocumentSite_()) return null;
+  // Existing 'sent' is set only by GAS. Do not adopt an old receipt if
+  // a Cloud command could still own it (including a legacy hand-off).
+  var raw = localStorage.getItem(reportPendingStorageKey_(caseId));
+  if (!raw || (!reportDocumentEnabled_() && !raw.includes('"documentRoute"'))) return null;
+  var saved = reportReadPendingSubmission_(caseId, Date.now());
+  if (!saved?.documentRoute) {
+    if (!saved?.sent || !reportDocumentEnabled_() || !reportNeedsDocument_(saved.payload)) return null;
+    if (!reportDocumentOwner_(saved.payload,reportScreenGroup_()))
+      throw new Error('前回の送信情報の担当者を確認できません。運営に連絡してください。');
+    if (window.ECOPITA_S4_COMMAND.hasPending(localStorage,window.ECOPITA_SESSION,'report',window.ECOPITA_FORM_READ_SITE)) return null;
+    saved = reportSavePendingEnvelope_(Object.assign({},saved,{documentRoute:'gas',documentGroup:reportScreenGroup_()}));
+  }
+  if (!['gas','cloud'].includes(saved.documentRoute) || !reportDocumentOwner_(saved.payload,saved.documentGroup))
+    throw new Error('前回の送信情報の担当者を確認できません。運営に連絡してください。');
+  return saved;
+}
+
+function reportGasRecovery_(caseId) {
+  try { return reportDocumentReceipt_(caseId)?.documentRoute === 'gas'; }
+  catch (_) { return false; }
+}
+
+function reportDocumentCurrent_(p, decision) {
+  var saved = reportReadPendingSubmission_(p.case_id, Date.now());
+  var durable = JSON.parse(localStorage.getItem(reportPendingStorageKey_(p.case_id)));
+  return reportSamePreview_(durable?.payload,p) && durable.sent === saved?.sent &&
+    durable.documentRoute === saved.documentRoute && window._pendingPayload === p && window.ECOPITA_SESSION === decision.session &&
+    reportAttachmentSession_() === decision.token && reportDocumentOwner_(p,decision.group) &&
+    reportSamePreview_(saved?.payload,p) && (!saved.documentRoute ||
+      saved.documentRoute === decision.route && saved.documentGroup === decision.group) &&
+    reportBusinessSubmissionKey_(saved.payload,true) === reportBusinessSubmissionKey_(p,true);
+}
+
+function reportPinDocument_(p, decision) {
+  if (!reportDocumentCurrent_(p,decision)) return false;
+  var saved = reportReadPendingSubmission_(p.case_id, Date.now());
+  if (!saved.documentRoute) {
+    if (saved.sent || saved.intake_id) return false;
+    reportSavePendingEnvelope_(Object.assign({},saved,{documentRoute:decision.route,documentGroup:decision.group}));
+  }
+  return true;
+}
+
+function reportCanRecoverHere_() {
+  if (!reportDocumentSite_()) return reportWriteRoute() === 'gas';
+  try {
+    var receipt = reportDocumentReceipt_(reportAttachmentCase_());
+    return receipt ? receipt.documentRoute === 'gas' : reportWriteRoute() === 'gas';
+  } catch (_) { return false; }
+}
+
 
 function reportWriteRoute() {
   var api = window.ECOPITA_S4_COMMAND, config = window.ECOPITA_S4_SCREENS;
@@ -4714,8 +4838,18 @@ async function confirmSend() {
   var photoRetry = reportPhotoRetries_.get(window._pendingPayload);
   if (photoRetry) return reportConfirmPhotoRetry_(window._pendingPayload, photoRetry);
   var route = reportWriteRoute();
-  if (route === 'gas' && (!reportScreenGroup_() || !window.ECOPITA_S4_COMMAND)) return sendGasReport();
-  if (route === 'gas' && reportScreenGroup_() !== 'main' &&
+  var active = reportDocumentEnabled_(), preview = window._pendingPayload, receipt;
+  try {
+    if (preview) receipt = reportDocumentReceipt_(preview.case_id);
+  } catch (error) { alert(error.message); return; }
+  var protectedReport = !!receipt || active && route === 'cloud';
+  var decision = protectedReport && preview ? {
+    session:window.ECOPITA_SESSION, token:reportAttachmentSession_(), group:reportScreenGroup_(),
+    route:receipt?.documentRoute || (reportNeedsDocument_(preview) ? 'gas' : 'cloud')
+  } : null;
+  if (active && !reportScreenGroup_()) { window.ECOPITA_RELOGIN?.(); return; }
+  if (!protectedReport && route === 'gas' && (!reportScreenGroup_() || !window.ECOPITA_S4_COMMAND)) return sendGasReport();
+  if (!protectedReport && route === 'gas' && reportScreenGroup_() !== 'main' &&
       !window.ECOPITA_S4_COMMAND.hasPending(window.localStorage,window.ECOPITA_SESSION,'report',window.ECOPITA_FORM_READ_SITE))
     return sendGasReport();
   reportCloudSending = true;
@@ -4818,7 +4952,19 @@ async function confirmSend() {
       if (closedState) { display({state:closedState}); return; }
     }
     var own = reportSentOnPage_.get(token);
-    if (route === 'gas' && !pending && !own) return await sendGasReport();
+    if (decision && (pending || own) && !receipt && reportDocumentCurrent_(payload,decision)) {
+      // Pending from a previous screen version wins over the new document choice.
+      reportPinDocument_(payload,Object.assign({},decision,{route:'cloud'}));
+    }
+    if (decision && !pending && !own) {
+      if (!reportDocumentCurrent_(payload,decision)) { display({state:'blocked'}); return; }
+      if (decision.route === 'gas') {
+        if (!reportPinDocument_(payload,decision)) { display({state:'blocked'}); return; }
+        return await sendGasReport({documentDecision:decision});
+      }
+      if (route !== 'cloud' || receipt?.documentRoute === 'cloud') { display({state:'waiting'}); return; }
+    }
+    if (!decision && route === 'gas' && !pending && !own) return await sendGasReport();
     if (reportPollStop) reportPollStop();
     var previous = reportReadPendingSubmission_(payload.case_id, Date.now());
     var canPrepare = !previous?.sent && !previous?.intake_id && !/^(?:CP|EC|HC)-0+$/.test(payload.case_id);
@@ -4843,8 +4989,8 @@ async function confirmSend() {
       }
       var current = window._pendingPayload===payload && window.ECOPITA_SESSION===session;
       var canRetry = canPrepare && !saved?.sent && !saved?.intake_id && current;
-      var fallback = window.ECOPITA_S4_SCREENS?.gasFallback?.estimate===true;
-      var exit = canRetry && (route==='cloud' || fallback) ? {
+      var fallback = !protectedReport && window.ECOPITA_S4_SCREENS?.gasFallback?.estimate===true;
+      var exit = canRetry && !(protectedReport && reportNeedsDocument_(payload)) && (route==='cloud' || fallback) ? {
         source:generalReportSourceBody(payload),
         retryCancelled:onPress===true && route==='cloud' ? function() {
           var latest=reportReadPendingSubmission_(payload.case_id,Date.now());
@@ -4881,10 +5027,11 @@ async function confirmSend() {
       if (!reportSamePreview_(durable?.payload,payload)) { display({state:'waiting'}); return; }
       var sourceBody = generalReportSourceBody(payload);
       if (!sourceBody) { display({state:'blocked'}); return; }
+      if (decision && !reportPinDocument_(payload,decision)) { display({state:'blocked'}); return; }
       result = await reportCommand.submit({ operation:'report', payload:sourceBody, inputIdentity:identity,
-        clientRequestId:payload.report_submission_token, allowLegacy:!pending && route === 'cloud' &&
+        clientRequestId:payload.report_submission_token, allowLegacy:!protectedReport && !pending && route === 'cloud' &&
           window.ECOPITA_S4_SCREENS?.gasFallback?.estimate === true,
-        legacy:function() { return window._pendingPayload === payload ? sendGasReport({windowExit:true}) : {notSent:true}; } });
+        legacy:protectedReport ? undefined : function() { return window._pendingPayload === payload ? sendGasReport({windowExit:true}) : {notSent:true}; } });
     } else { display({state:'blocked'}); return; }
     display(result);
     if (result.state === 'accepted' || result.state === 'waiting') {
@@ -4897,6 +5044,13 @@ async function confirmSend() {
 async function sendGasReport(options) {
   if (reportSendInFlight_) return;
   var windowExit = options?.windowExit === true;
+  var decision = options?.documentDecision;
+  function refreshSession(p) {
+    if (!decision) return;
+    if (!reportDocumentCurrent_(p,decision) || !reportGasRecovery_(p.case_id))
+      throw new Error('送信情報が変更されました。前回の送信結果を確認してください。');
+    p.sessionToken = decision.token;
+  }
   reportSendInFlight_ = true;
   var stopWaiting_ = null, errorRecoveryAttempted_ = false;
   var screenTiming_ = window.ECOPITA_SCREEN_LATENCY ? window.ECOPITA_SCREEN_LATENCY.begin() : null;
@@ -4923,11 +5077,25 @@ async function sendGasReport(options) {
     else { btnC.disabled = false; btnC.textContent = '送信する'; }
     return;
   }
-  if (!options?.photoRetry && existingPending && existingPending.sent && reportStagedPhoto_(existingPending.payload)) {
+  if (!options?.photoRetry && existingPending && existingPending.sent && (reportStagedPhoto_(existingPending.payload) ||
+      decision && (existingPending.payload.report_attachment ||
+        Date.now() - existingPending.saved_at_ms > REPORT_PENDING_MAX_AGE_MS_))) {
     try {
       var retry = await reportRecoverPending_(payload.case_id);
       var pending = reportReadPendingSubmission_(payload.case_id, Date.now());
+      if (decision && !retry && !pending) {
+        // The stale receipt was retired. Rebuild from the form on the next submit.
+        window._pendingPayload = null;
+        hidePreview();
+        btnC.disabled = false; btnC.textContent = '送信する';
+        return;
+      }
       if (!retry || retry.report_recovered_done || pending && pending.intake_id) return;
+      if (decision && !reportSamePreview_(retry,payload)) {
+        reportShowPreparedPreview_(retry);
+        btnC.disabled = false; btnC.textContent = '送信する';
+        return;
+      }
       payload = retry; window._pendingPayload = retry;
     } catch (retryError) {
       btnC.disabled = false; btnC.textContent = '送信する';
@@ -4943,6 +5111,7 @@ async function sendGasReport(options) {
   var syncResult = {};
   var dispatched = false;
   try {
+    refreshSession(payload);
     var liveToken = windowExit ? reportAttachmentSession_() : null;
     if (windowExit && !liveToken) return {notSent:true,reason:'session_invalid'};
     var postBody = windowExit ? JSON.stringify(Object.assign({},payload,{sessionToken:liveToken})) : undefined;
@@ -4966,6 +5135,7 @@ async function sendGasReport(options) {
         if (!liveToken) return !payload.report_attachment && reportReopenUnacceptedGas_(payload,firstAttemptId)
           ? {notSent:true,reason:'session_invalid'} : undefined;
       }
+      refreshSession(payload);
       payload.confirm_new_report = true;
       firstAttemptId = reportMarkPendingSent_(payload);
       btnC.textContent = '登録中...';
