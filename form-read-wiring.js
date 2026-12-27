@@ -21,13 +21,15 @@
     return {token:session.token,actor:String(session.staffId),site:site.siteSlot,scope:'form',epoch:String(expiry),authVersion:1,conditionKey:page};
   }
   function unknownControl() { return Object.assign(Error('control_unknown'), {reason:'control_unknown'}); }
+  const rejected = new Map();
   async function request(url, init, timing) {
     const target = new URL(url), operation = target.pathname.split('/').pop();
     if (target.origin !== new URL(site.baseUrl).origin || !init.signal || init.signal.aborted) throw unknownControl();
     const headers = new Headers(init.headers), id = headers.get('x-request-id');
-    if (headers.get('authorization') !== 'Bearer '+context()?.token || !id || ids.size >= 64) throw unknownControl();
+    const token = context()?.token;
+    if (headers.get('authorization') !== 'Bearer '+token || !id || ids.size >= 64) throw unknownControl();
     ids.set(id,operation);
-    init.signal.addEventListener('abort',()=>ids.delete(id),{once:true});
+    init.signal.addEventListener('abort',()=>{ ids.delete(id); rejected.delete(id); },{once:true});
     const latency = root.ECOPITA_SCREEN_LATENCY;
     const record = latency?.startCall?.(timing?.operation);
     if (timing) timing.path = 'fallback';
@@ -35,6 +37,7 @@
     if (record) init.signal.addEventListener('abort', end, { once: true });
     try {
       const response=await root.fetch(url,init);
+      if (response.status === 401 && !init.signal.aborted) rejected.set(id, token);
       return {status:response.status,ok:response.ok,async json(){
         try {
           const body=await response.json();
@@ -56,7 +59,36 @@
     const valid = !!current && current.token===ctx.token && current.actor===ctx.actor && current.epoch===ctx.epoch && allowed.has(reason);
     return {sessionCurrent:valid,controlCurrent:valid,compatibleValidator:valid};
   }
+  let leaving = false;
+  root.addEventListener?.('pageshow', event => { if (event.persisted) leaving = false; });
   function relogin() {
+    if (leaving) return;
+    // The shared reader also calls relogin for a body-only refusal. Only a live HTTP 401 counts.
+    const token = root.ECOPITA_SESSION?.token;
+    if (token && [...rejected.values()].includes(token)) {
+      const key = 'ecopita_session';
+      const storedToken = () => {
+        const raw = root.localStorage.getItem(key);
+        if (raw === null) return null;
+        const saved = JSON.parse(raw)?.token;
+        if (typeof saved !== 'string' || !saved.trim()) throw unknownControl();
+        return saved;
+      };
+      try {
+        if (storedToken() === token && storedToken() === token) {
+          root.localStorage.removeItem(key);
+          if (storedToken() === token) throw unknownControl();
+        }
+      } catch (_) {
+        leaving = true;
+        if (!root._ecopitaReloginShown) {
+          root._ecopitaReloginShown = true;
+          root.ECOPITA_RELOGIN();
+        }
+        return;
+      }
+    }
+    leaving = true;
     const login=new URL('./login.html',root.location.href);
     login.searchParams.set('redirect',root.location.href);
     root.location.href=login.href;
