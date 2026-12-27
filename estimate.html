@@ -1302,7 +1302,13 @@ function reportMarkPendingSent_(payload, requireUnsent, photoRetry) {
   reportSentHere_ = payload.report_submission_token;
   reportSavePendingEnvelope_(envelope);
   var staged = reportStagedPhoto_(payload);
-  if (staged) reportStagedPhotoNonceMemory_[payload.report_submission_token] = {photoId:staged.photo_id,nonce:staged.photo_nonce};
+  if (staged) {
+    reportStagedPhotoNonceMemory_[payload.report_submission_token] = {photoId:staged.photo_id,nonce:staged.photo_nonce};
+    if (reportOtherEdit_ || reportStatusEdit_ || reportPhotoAgreed_) {
+      reportOtherEdit_ = reportStatusEdit_ = false;
+      reportPhotoAgreed_ = payload.report_submission_token;
+    }
+  }
   return firstAttempt ? envelope.send_attempt_id : null;
 }
 
@@ -1613,6 +1619,9 @@ function reportSyncAttachmentUi_(status) {
     document.getElementById('section_reserve_est').style.display = '';
     document.getElementById('toggle_estimate_box').style.display = '';
   }
+  if (pending && reportPhotoOffer_ && reportPhotoOffer_.session === window.ECOPITA_SESSION &&
+      reportPhotoOffer_.token === pending.payload.report_submission_token &&
+      reportPhotoOffer_.attempt === pending.send_attempt_id) notice.textContent = reportPhotoMissing_;
   if (pending && pending.intake_id) reportRenderIntake_(pending);
 }
 
@@ -1735,25 +1744,46 @@ async function reportStageSlipPhoto_(caseId, photo, stillSelected) {
   if (!grant || grant.ok !== true || typeof grant.report_photo_grant !== 'string' || !grant.report_photo_grant) throw new Error(grant && grant.ok === false && /^(case_owner_mismatch|session_invalid)$/.test(grant.reason) ? grant.reason : 'photo_grant_unavailable');
   var url = new URL(grant.report_photo_stage_url);
   if (url.protocol !== 'https:' || url.pathname !== '/v1/consent-photo/stage' || url.search || url.hash || url.username || url.password) throw new Error('photo_stage_url_invalid');
-  var controller = new AbortController();
-  var timer = setTimeout(function() { controller.abort(); }, 10000);
-  try {
-    var response = await window.fetch(url.href, {method:'POST', credentials:'omit', redirect:'error',
-      referrerPolicy:'no-referrer', cache:'no-store', signal:controller.signal,
-      headers:{'Content-Type':'application/json','X-Ecopita-Session':sessionToken},
-      body:JSON.stringify({mime:photo.mime,data:photo.base64,report_grant:grant.report_photo_grant})});
-    if (!response.ok) throw new Error('photo_stage_unavailable');
-    var staged = await response.json();
+  // Only an explicit refusal before staging permits another POST with this grant.
+  var until = window.performance.now() + 45000;
+  var body = JSON.stringify({mime:photo.mime,data:photo.base64,report_grant:grant.report_photo_grant});
+  for (var attempt = 1; attempt <= 5; attempt++) {
     if (!stillSelected() || sessionToken !== reportAttachmentSession_()) return null;
-    if (!staged || !REPORT_SUBMISSION_TOKEN_RE_.test(staged.photo_id || '') || !/^[A-Za-z0-9_-]{43}$/.test(staged.photo_nonce || '')) throw new Error('photo_stage_unconfirmed');
-    return {mime:photo.mime,sha256:photo.sha256,photo_id:staged.photo_id,photo_nonce:staged.photo_nonce};
-  } finally { clearTimeout(timer); }
+    var remaining = until - window.performance.now();
+    if (remaining <= 0) break;
+    var controller = new AbortController();
+    var timer = setTimeout(function() { controller.abort(); }, Math.min(10000, remaining));
+    try {
+      var response = await window.fetch(url.href, {method:'POST', credentials:'omit', redirect:'error',
+        referrerPolicy:'no-referrer', cache:'no-store', signal:controller.signal,
+        headers:{'Content-Type':'application/json','X-Ecopita-Session':sessionToken,'X-Ecopita-Photo-Attempt':String(attempt)},
+        body:body});
+      if (!stillSelected() || sessionToken !== reportAttachmentSession_()) return null;
+      if (controller.signal.aborted || (!response.ok && response.status !== 503)) break;
+      var staged = await response.json();
+      if (!stillSelected() || sessionToken !== reportAttachmentSession_()) return null;
+      if (controller.signal.aborted || window.performance.now() >= until) break;
+      if (response.ok) {
+        if (!staged || !REPORT_SUBMISSION_TOKEN_RE_.test(staged.photo_id || '') || !/^[A-Za-z0-9_-]{43}$/.test(staged.photo_nonce || '')) throw new Error('photo_stage_unconfirmed');
+        return {mime:photo.mime,sha256:photo.sha256,photo_id:staged.photo_id,photo_nonce:staged.photo_nonce};
+      }
+      if (attempt === 5 || (staged?.error_code !== 'photo_busy' && staged?.error_code !== 'authorization_unavailable')) break;
+    } finally { clearTimeout(timer); }
+    var wait = staged.retry_after_ms;
+    if (!Number.isSafeInteger(wait) || wait < 0 || wait > 2147483647) wait = 1000;
+    wait = Math.max(wait, [0,2000,4000,8000][attempt - 1]);
+    if (wait >= until - window.performance.now()) break;
+    await new Promise(function(resolve) { setTimeout(resolve, wait); });
+  }
+  throw new Error('photo_stage_unavailable');
 }
 
 async function reportSelectSlipPhoto_(input) {
   var s = reportAttachmentUi_, file = input.files && input.files[0], caseId = reportAttachmentCase_();
   if (!file) return;
   var selection = s.photoPicked = ++s.photoSelection;
+  // どの控えがある時に選んだ写真か。別の報告の送り直しに、聞かずに付けないため。
+  try { s.photoFor = JSON.parse(localStorage.getItem(reportPendingStorageKey_(caseId))).payload.report_submission_token; } catch (_) { s.photoFor = ''; }
   var stillSelected = function() { return selection === s.photoSelection && caseId === reportAttachmentCase_(); };
   s.photo = null; s.photoBusy = true;
   var status = document.getElementById('report_slip_photo_status'); status.textContent = '写真を準備しています…';
@@ -1860,7 +1890,7 @@ async function reportCheckPendingResult_(caseId, expectedPayload) {
   // Intake ACK/DONE retains its existing explicit next-report gate.
   if (reportRememberIntake_(pending.payload, response)) return true;
   if (pending.intake_id) { reportRenderIntake_(pending); return true; }
-  if (reportPhotoMiss_(pending, response) && !reportOtherEdit_) reportOfferPhoto_(pending, readSession);
+  if (reportPhotoMiss_(pending, response)) reportOfferPhoto_(pending, readSession);
   if (response.found === true && response.state === 'done') return reportShowRecoveredDone_(pending.payload);
   return false;
 }
@@ -1966,18 +1996,17 @@ function reportOfferPhoto_(pending, session) {
   if (!session || session !== window.ECOPITA_SESSION || !reportAttachmentSession_() ||
       reportAttachmentCase_() !== id || pending.payload.case_id !== id ||
       localStorage.getItem(reportPendingStorageKey_(id)) !== JSON.stringify(pending)) throw Error(reportPhotoHold_);
-  var replaced = reportPhotoReplaced_(pending);
-  if (reportOtherEdit_ && !replaced) throw Error(reportPhotoChanged_);
   if (!reportPhotoOffer_ || reportPhotoOffer_.session !== session || reportPhotoOffer_.attempt !== pending.send_attempt_id ||
       reportPhotoOffer_.token !== pending.payload.report_submission_token) {
     if (ui.caseId !== id) {
       ui.caseId = id; ui.generation++; ui.photoSelection++; ui.photo = null; ui.photoBusy = false;
       ui.candidateState = 'idle'; ui.candidates = []; ui.selected = null;
     }
-    if (typeof reportShowPage_ === 'function' && document.getElementById('report_page_2').style.display === 'none')
+    if (!reportFormEdited_ && typeof reportShowPage_ === 'function' && document.getElementById('report_page_2').style.display === 'none')
       reportShowPage_(2);
     reportPhotoOffer_ = {session:session, token:pending.payload.report_submission_token,
-      attempt:pending.send_attempt_id, selection:replaced && (ui.photo || ui.photoBusy) ? -1 : ui.photoSelection};
+      attempt:pending.send_attempt_id,
+      selection:(ui.photo || ui.photoBusy) && ui.photoFor === pending.payload.report_submission_token ? -1 : ui.photoSelection};
   }
   var notice = document.getElementById('report_pending_notice');
   notice.classList.remove('hidden');
@@ -1985,6 +2014,59 @@ function reportOfferPhoto_(pending, session) {
   document.getElementById('report_photo_other_device')?.classList.remove('hidden');
   document.getElementById('report_slip_photo_section').classList.remove('hidden');
   return reportPhotoOffer_;
+}
+
+// 区分は、押し直しただけなら「触った」と見ない。前回と違う時だけ見る。
+// 「前回の内容で送る」を選んだのと別の番号の控えなら、入力が残っているので、また聞く。
+var reportStatusEdit_ = false, reportPhotoAgreed_ = '';
+function reportPhotoEdited_(saved) {
+  return reportOtherEdit_ || reportStatusEdit_ && getEffectiveStatus() !== saved.contract_status ||
+    !!reportPhotoAgreed_ && reportPhotoAgreed_ !== saved.report_submission_token;
+}
+
+function reportAskPhotoResend_(saved) {
+  return new Promise(function(resolve) {
+    var old = document.getElementById('report_photo_resend_overlay');
+    if (old) old.remove();
+    var overlay = document.createElement('div'), panel = document.createElement('div');
+    overlay.id = 'report_photo_resend_overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px;';
+    panel.style.cssText = 'width:min(520px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:#fff;border-radius:14px;padding:22px;color:#222;line-height:1.65;display:grid;gap:12px;';
+    function add(tag, text, style, choice) {
+      var item = document.createElement(tag);
+      item.textContent = text; item.style.cssText = style;
+      // 続けて 2 回押した時に、下の画面のボタンに当たらないように、見えない幕を少し残す。
+      if (tag === 'button') { item.type = 'button'; item.onclick = function() { overlay.style.opacity = '0'; setTimeout(function() { overlay.remove(); }, 600); resolve(choice); }; }
+      panel.appendChild(item);
+      return item;
+    }
+    var day = /^\d{4}-(\d\d)-(\d\d)$/.exec(saved.visit_date);
+    var button = 'padding:13px;border-radius:8px;font-weight:700;font-size:16px;cursor:pointer;';
+    add('div', '前回の報告は届いていません。今回の入力ではなく、前回と同じ内容で送ります。', 'font-weight:700;');
+    add('div', '前回: ' + saved.contract_status + '（紙伝票）・' + fmtYen(saved.today_total) + (day ? '・契約日 ' + Number(day[1]) + '/' + Number(day[2]) : ''),
+      'background:#fff8e1;border:1px solid #f0d58b;border-radius:8px;padding:12px;');
+    add('button', '前回の内容で送る', button + 'border:0;background:#1565c0;color:#fff;', true);
+    var stop = add('button', 'やめる', button + 'border:1px solid #666;background:#fff;color:#444;', false);
+    add('div', '内容を直したい時は「やめる」を押して、運営に連絡してください。', '');
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+    stop.focus();
+  });
+}
+
+async function reportResendPreview_(pending, session, savedGas, submitIntent) {
+  // 確認画面の「送信する」から来た時は、見せている中身とすりかわらないように、必ず止める。
+  if (!submitIntent && (reportOtherEdit_ || reportStatusEdit_)) throw Error(reportPhotoChanged_);
+  var next = reportReselectedPreview_(pending, session, savedGas);
+  if (!submitIntent) throw Error(reportPhotoMissing_);
+  if (!reportPhotoEdited_(pending.payload)) return next;
+  if (!await reportAskPhotoResend_(pending.payload)) return {report_photo_stopped:true};
+  next = reportReselectedPreview_(pending, session, savedGas);
+  reportOtherEdit_ = reportStatusEdit_ = false;
+  reportPhotoAgreed_ = pending.payload.report_submission_token;
+  return next;
 }
 
 function reportReselectedPreview_(pending, session, savedGas) {
@@ -1995,7 +2077,7 @@ function reportReselectedPreview_(pending, session, savedGas) {
   var next = reportPendingSafePayload_(pending.payload);
   Object.assign(next.report_attachment.photo, {photo_id:photo.photo_id, photo_nonce:photo.photo_nonce,
     sha256:photo.sha256, mime:photo.mime});
-  reportPhotoRetries_.set(next, {pending:pending, session:session, savedGas:!!savedGas, replaced:reportPhotoReplaced_(pending),
+  reportPhotoRetries_.set(next, {pending:pending, session:session, savedGas:!!savedGas,
     selection:ui.photoSelection, photo:photo});
   return next;
 }
@@ -2010,7 +2092,7 @@ function reportValidatePhotoRetry_(payload, retry) {
       reportReadPendingSubmission_(saved.case_id, Date.now())?.intake_id) throw Error(reportPhotoHold_);
   var expected = reportPendingSafePayload_(saved.payload);
   Object.assign(expected.report_attachment.photo, {photo_id:photo.photo_id, sha256:photo.sha256, mime:photo.mime});
-  if ((retry.replaced ? reportEditedAfterPreview_ : reportOtherEdit_) || reportStagedPhoto_(payload)?.photo_nonce !== photo.photo_nonce ||
+  if (reportPhotoEdited_(saved.payload) || reportStagedPhoto_(payload)?.photo_nonce !== photo.photo_nonce ||
       Object.hasOwn(payload.report_attachment.photo, 'base64') ||
       JSON.stringify(expected) !== JSON.stringify(reportPendingSafePayload_(payload))) throw Error(reportPhotoChanged_);
 }
@@ -2189,7 +2271,7 @@ async function reportRecoverPending_(caseId, submitIntent, retryDecision) {
   }
   if (staged && pending.sent && !pending.intake_id &&
       (!reportStagedNonce_(pending.payload, staged) || reportPhotoMiss_(pending, response))) {
-    if (reportPhotoMiss_(pending, response)) return reportReselectedPreview_(pending, readSession, reportWriteRoute() === 'cloud');
+    if (reportPhotoMiss_(pending, response)) return reportResendPreview_(pending, readSession, reportWriteRoute() === 'cloud', submitIntent);
     if (response.found !== true || response.state !== 'done') throw Error('写真の受付状況を確認できません。再送せず、運営に連絡してください。');
   }
   if (unsentWithoutNonce && response.found === false && response.can_start_new === true) {
@@ -3999,7 +4081,8 @@ function reportTrackFormEdit_(event) {
   } else if (!target.matches('input:not([type="hidden"]),select,textarea') || target.closest('#manual_case_id_field')) {
     return;
   }
-  if (target.id !== 'report_slip_photo_camera' && target.id !== 'report_slip_photo_input') reportOtherEdit_ = true;
+  if (target.name === 'contract_status' || target.closest('.btn-kankou-sub,.btn-reserve-sub')) reportStatusEdit_ = true;
+  else if (target.id !== 'report_slip_photo_camera' && target.id !== 'report_slip_photo_input') reportOtherEdit_ = true;
   if (target.name !== 'contract_status' && !target.closest('.btn-kankou-sub,.btn-reserve-sub') &&
       target.id !== 'report_slip_photo_camera' && target.id !== 'report_slip_photo_input') reportHeldEdit_ = true;
   reportFormEdited_ = true;
@@ -4031,7 +4114,7 @@ async function submitReport() {
 
   try { if (writeRoute === 'gas') {
     var recoveredPayload = await reportRecoverPending_(reportAttachmentCase_(), submitIntent);
-    if (recoveredPayload && recoveredPayload.report_recovered_done) return;
+    if (recoveredPayload && (recoveredPayload.report_recovered_done || recoveredPayload.report_photo_stopped)) return;
     if (recoveredPayload) {
       reportShowPreparedPreview_(recoveredPayload, submitIntent.showUnconfirmed);
       return;

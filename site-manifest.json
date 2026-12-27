@@ -71,8 +71,8 @@
     },
     {
       "path": "estimate.html",
-      "size": 358857,
-      "sha256": "c5ee9064a51578190678c18861a023329161610bdae72a66b0e49adc5d895284"
+      "size": 364405,
+      "sha256": "831d99da53704a1e3c3f235e8f686b329220044866c7986a1500197caa1d62ed"
     },
     {
       "path": "expense.html",
@@ -297,9 +297,9 @@
     },
     {
       "path": "estimate.html",
-      "source_commit": "9b76e4576acc82421ec1883af3ad8313edfa3b4a",
-      "source_sha256": "7561a9e54bb5032a9756e534e96f830c0ccca2112d7a400609d81edd33a432e4",
-      "sha256": "c5ee9064a51578190678c18861a023329161610bdae72a66b0e49adc5d895284"
+      "source_commit": "138a8ee68edbc33e0ba1206d391a509e9a7a9626",
+      "source_sha256": "23aad21bb9c809b1ea7964ea7245a707e64aa4c570cea1d8023ee67e9f5b7218",
+      "sha256": "831d99da53704a1e3c3f235e8f686b329220044866c7986a1500197caa1d62ed"
     },
     {
       "path": "expense-photo.js",
