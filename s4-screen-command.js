@@ -445,7 +445,7 @@
           latest.clientRequestId===entry.clientRequestId && latest.digest===entry.digest &&
           latest.postedAt===entry.postedAt) {
         const {editOrigin,reportProof:_proof,...rest}=latest;
-        save(session.key,{...rest,digest:editOrigin.digest,wireDigest:editOrigin.wireDigest});
+        save(session.key,{...rest,digest:editOrigin.digest,wireDigest:editOrigin.wireDigest,reportHasAttachment:editOrigin.reportHasAttachment});
       }
       return true;
     }
@@ -656,8 +656,9 @@
               latest.clientRequestId!==entry.clientRequestId || latest.digest!==entry.digest ||
               latest.wireDigest!==entry.wireDigest || latest.postedAt!==entry.postedAt) return blocked;
           const {reportProof:_proof,...unchanged}=latest;
-          const editOrigin=latest.editOrigin??{digest:latest.digest,wireDigest:latest.wireDigest};
-          const next={...unchanged,digest:session.hash,wireDigest,postedAt:Date.now(),legacyPostRetry:false,photoRejected:false,editOrigin};
+          const editOrigin=latest.editOrigin??{digest:latest.digest,wireDigest:latest.wireDigest,reportHasAttachment:latest.reportHasAttachment};
+          const next={...unchanged,digest:session.hash,wireDigest,postedAt:Date.now(),legacyPostRetry:false,photoRejected:false,
+            reportHasAttachment:Boolean(report.report_attachment),editOrigin};
           save(session.key,next);
           const answer=await request(session.token,operation,{operationId:next.operationId,clientRequestId:next.clientRequestId,payload:source});
           if (!current(operation,session)) return relogin;
@@ -696,7 +697,10 @@
           return recentReport(session,next,source,answer.data);
         return interpret(operation,session,next,answer);
       }
-      return interpret(operation, session, entry, reply, true);
+      const result = interpret(operation, session, entry, reply, true);
+      // This read may not have compared the contents. Tell the screen when the completed record holds another report.
+      return operation==='report' && result.state==='completed' && entry.digest!==session.hash ?
+        {...result,previousReport:true,previousAttachment:entry.reportHasAttachment===true} : result;
     }
 
     return {
@@ -826,7 +830,7 @@
                 latest.operationId!==previous.entry.operationId || latest.clientRequestId!==clientRequestId ||
                 !resolution.replace()) return wait;
             storage.removeItem(previous.session.key);
-            return {state:'new_report'};
+            return {state:'new_report',previousAttachment:previous.entry.reportHasAttachment===true};
           }
           return interpret('report',previous.session,previous.entry,reply,true);
         },clientRequestId);

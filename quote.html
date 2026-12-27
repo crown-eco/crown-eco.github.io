@@ -87,6 +87,7 @@ body { font-family:'Noto Sans JP',sans-serif; background:var(--bg); color:var(--
 </div>
 
 <div class="container">
+  <div id="staff_flags_notice" class="hidden" role="alert" style="margin:0 0 12px;padding:12px;border:2px solid #c62828;border-radius:8px;background:#fff;color:#c62828;font-weight:700">担当の設定を読めませんでした。画面を開き直してください</div>
 
   <!-- 読み込みUI -->
   <div id="lookup_view" class="hidden">
@@ -1078,6 +1079,10 @@ async function submitQuote() {
       if (q > 0) items.push({ name: item.name, price: price, qty: q, subtotal: price * q });
     });
   }
+  // ここまでの items は画面が値段を決めた物だけ。診断料があれば、担当の設定を読めるまで止める
+  if (window._ecopitaStaffFlagsUnread && items.some(function(it) { return /^故障(箇所)?診断/.test(it.name) && it.price > 0; })) {
+    alert(document.getElementById('staff_flags_notice').textContent); return;
+  }
   if (document.getElementById('add_cond_section').style.display !== 'none') {
     document.querySelectorAll('#q_add_cond_area .q-cond-row').forEach(function(row) {
       var p = parseInt(row.querySelector('.q-cond-price').value) || 0;
@@ -1286,6 +1291,7 @@ function fmtYen(n) {
 
 // 担当者フラグ取得（カスタム診断費ドロップダウン表示）※キャッシュなし
 window._ecopitaHasCustomDiagFee = false;
+window._ecopitaStaffFlagsUnread = true; // 読めるまで、画面が診断料を入れる物だけ送れない（submit 側で見る）
 function _updateQuoteCustomDiagFeeVisibility_() {
   var field = document.getElementById('q_custom_diag_fee_field');
   if (!field) return;
@@ -1304,7 +1310,7 @@ function _updateQuoteCustomDiagFeeVisibility_() {
     if (sel && sel.value) { sel.value = ''; if (typeof qRecalc === 'function') qRecalc(); }
   }
 }
-(async function loadStaffFlagsQuote_() {
+(async function loadStaffFlagsQuote_(again) {
   try {
     var session = window.ECOPITA_SESSION || {};
     if (!session.token || !session.staffId) return;
@@ -1314,9 +1320,15 @@ function _updateQuoteCustomDiagFeeVisibility_() {
       body: JSON.stringify({ form_type: 'staff_flags', sessionToken: session.token })
     }, { onStatus: gasReadStatusTarget('q_staff_name') })).json();
     });
+    if (!flags || !flags.ok || typeof flags.customDiagFee !== 'boolean') throw Error('staff_flags_unread');
+    window._ecopitaStaffFlagsUnread = false;
     window._ecopitaHasCustomDiagFee = !!(flags && flags.ok && flags.customDiagFee);
     _updateQuoteCustomDiagFeeVisibility_();
-  } catch(e) {}
+  } catch(e) {
+    if (!window._ecopitaStaffFlagsUnread) return;
+    if (!again) setTimeout(function() { loadStaffFlagsQuote_(true); }, 1500);
+    else document.getElementById('staff_flags_notice').classList.remove('hidden');
+  }
 })();
 function escHtml_(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function onQSubjectChange() {
