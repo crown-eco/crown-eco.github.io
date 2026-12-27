@@ -3032,6 +3032,14 @@ function _clearDupGuardWarning() {
   if (box) { box.innerHTML = ''; box.style.display = 'none'; }
 }
 
+// 完工の売上の金額・日付を 2 件まで。案件番号の中身やお客様の情報は出さない。
+function _dupGuardSalesDetail_(guard) {
+  return (Array.isArray(guard.sales) ? guard.sales : []).filter(function(sale) { return sale && sale.completed === true; }).slice(0, 2)
+    .map(function(sale) {
+      return '（¥' + Math.floor(Number(sale.amount) || 0).toLocaleString('ja-JP') + (sale.date ? ' / ' + _dupGuardEsc(sale.date) : '') + '）';
+    }).join(' ');
+}
+
 async function _confirmOrderLanding_(payload, baselineGuard) {
   if (!payload || !payload.case_id || !baselineGuard) return false;
   try {
@@ -3101,9 +3109,16 @@ async function _runDupGuard(cid) {
       _dupGuardSnapshots[cid] = g;
     }
     answer.rendered();
-    if (g.issued_contract !== true) return;
+    if (g.issued_contract !== true && g.has_completed_sale !== true) return;
     var box = document.getElementById('dup_guard_warning');
     if (!box) return;
+    if (g.issued_contract !== true) {
+      box.innerHTML = '<span class="dup-guard-title">⚠️ すでにこの案件番号の完工の売上があります' +
+        '<span class="dup-guard-detail"> ' + _dupGuardSalesDetail_(g) + '</span></span>' +
+        '契約書を発行すると、売上がもう 1 件入ります。同じ仕事の売上が二重にならないか確かめてください。別の仕事なら、そのまま進めてください。';
+      box.style.display = 'block';
+      return;
+    }
     // 件数・最新日付（任意・簡潔に）
     var detail = '';
     if (g.contracts && g.contracts.length) {

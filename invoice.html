@@ -151,6 +151,7 @@ body{font-family:'Noto Sans JP',sans-serif;background:var(--bg);color:var(--text
     <div class="card">
       <div class="card-title">売上報告</div>
       <div id="uriage_notice"></div>
+      <div id="sales_notice"></div>
       <p id="uriage_desc" style="font-size:.9rem;color:var(--text-sub);text-align:center;margin-bottom:14px"></p>
       <div id="uriage_buttons" style="display:flex;gap:10px">
         <button class="btn" onclick="selectUriage(true)" style="background:var(--purple);flex:1">売上報告もする</button>
@@ -400,6 +401,8 @@ async function doSearch() {
   var id = buildCaseId();
   if (!id) return;
   var lookupVersion=++invoiceContractLookupVersion_;
+  document.getElementById('sales_notice').innerHTML = '';
+  document.getElementById('fs_uriage_notice').innerHTML = '';
   var usedLegacyLookup = false;
   searchCaseId = id;
   var screenTiming = window.ECOPITA_SCREEN_LATENCY && window.ECOPITA_SCREEN_LATENCY.begin();
@@ -697,12 +700,33 @@ async function goToUriage() {
     } else {
       noticeEl.innerHTML = '';
     }
+    invoiceSalesNotice_('sales_notice');
     document.getElementById('uriage_desc').textContent = '請求書の発行と同時に売上管理へ記録しますか？';
     document.getElementById('uriage_buttons').style.display = 'flex';
     writeUriage = false;
     document.getElementById('step_uriage').classList.remove('hidden');
     document.getElementById('step_uriage').scrollIntoView({ behavior: 'smooth' });
   }
+}
+
+// 売上報告の前に、この案件の完工の売上を調べて知らせる。読めない時は何も出さず、発行は止めない。
+async function invoiceSalesNotice_(noticeId) {
+  var caseId = searchCaseId, version = invoiceContractLookupVersion_;
+  var box = document.getElementById(noticeId);
+  if (!caseId || !box) return;
+  box.innerHTML = '';
+  try {
+    var answer = await gasCall({ form_type: 'duplicate_guard_lookup', case_id: caseId,
+      sessionToken: (window.ECOPITA_SESSION ? window.ECOPITA_SESSION.token : '') }, { mode: 'lookup', url: GAS_URL, onStatus: function() {} });
+    if (caseId !== searchCaseId || version !== invoiceContractLookupVersion_) return;
+    if (!answer || answer.ok !== true || !answer.guard || answer.guard.has_completed_sale !== true) return;
+    var detail = (Array.isArray(answer.guard.sales) ? answer.guard.sales : []).filter(function(sale) { return sale && sale.completed === true; }).slice(0, 2)
+      .map(function(sale) {
+        return '（¥' + Math.floor(Number(sale.amount) || 0).toLocaleString('ja-JP') + (sale.date ? ' / ' + escapeHtml(sale.date) : '') + '）';
+      }).join(' ');
+    box.innerHTML = '<div class="notice-box notice-warn">⚠️ すでにこの案件番号の完工の売上があります' + (detail ? ' ' + detail : '') +
+      '<br>「売上報告もする」を選ぶと、売上がもう 1 件入ります。同じ仕事なら「しない」を選んでください。</div>';
+  } catch (_) {}
 }
 
 function selectUriage(flag) {
@@ -783,6 +807,8 @@ async function goToFromScratch() {
   document.getElementById('fs_items_area').classList.remove('hidden');
   document.getElementById('fs_payment_method_area').classList.remove('hidden');
   document.getElementById('fs_uriage_area').classList.remove('hidden');
+  document.getElementById('fs_uriage_notice').innerHTML = '';
+  invoiceSalesNotice_('fs_uriage_notice');
   document.getElementById('fs_custtype_area').classList.remove('hidden');
   setFsCustomerType((lookupData.customer_type === '法人・団体') ? '法人・団体' : '個人');
   // 明細行が無ければ1行用意
