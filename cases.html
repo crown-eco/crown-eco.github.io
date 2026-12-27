@@ -174,6 +174,7 @@ var F={redirect:'follow'};
 var STATE={token:'',id:'',viewAs:'',previewAs:'',isAdmin:false};
 var ALL_ROWS=[],SORT_COL='date',SORT_DIR=-1,NAME_WIDTH=140;
 var FILTERS={payMethod:'銀行振り込み',status:'',payStatus:'未入金+期限超過'};
+var FILTERS_TOUCHED=false;
 var ACTIVE_DD=null;
 var FILTER_OPTS={
   payMethod:['銀行振り込み','現金','クレジットカード','支払いなし'],
@@ -214,7 +215,9 @@ async function fetchData(retryCount, revokedRetried){
   var company = window.ECOPITA_PORTAL_COMPANY;
   var restoring = company && company.prepare();
   var request=await displayRequest_('cases');if(!request)return;
-  var useMainF5 = !request.companyGroup && window.ECOPITA_SITE.group === 'main' && window.ECOPITA_MAIN_SCREEN_F5;
+  // Cloud の本体の答えには会社の一覧が無い。会社を選んだ続き・選択欄が出ている間は GAS で読み、選択を保つ。
+  var companyChoice = restoring || document.getElementById('companyControls')?.style.display === 'flex';
+  var useMainF5 = !companyChoice && !request.companyGroup && window.ECOPITA_SITE.group === 'main' && window.ECOPITA_MAIN_SCREEN_F5;
   var f5Config = useMainF5 && window.ECOPITA_MAIN_SCREEN_READS?.cases;
   if(f5Config?.mode === 'primary')request.cached=null;
   if(restoring || window.ECOPITA_COMPANY_READ.mode('cases',request.companyGroup)==='primary')request.cached=null;
@@ -316,10 +319,18 @@ function render(json){
     headerRow.insertBefore(th,headerRow.firstChild);
   }
   ALL_ROWS=json.rows||[];
+  defaultFilters_();
   applyFilters();
   initResize();
   document.getElementById('loadingScreen').style.display='none';
   document.getElementById('mainScreen').style.display='block';
+}
+
+// 未入金が 0 件なら絞らずに全件を出す。人が絞り込みを触った後は変えない。
+function defaultFilters_(){
+  if(FILTERS_TOUCHED)return;
+  var unpaid=ALL_ROWS.some(function(r){return r.pay_method==='銀行振り込み'&&(r.pay_status==='未入金'||r.pay_status==='期限超過');});
+  FILTERS=unpaid?{payMethod:'銀行振り込み',status:'',payStatus:'未入金+期限超過'}:{payMethod:'',status:'',payStatus:''};
 }
 
 function toggleDD(key,btn){
@@ -348,6 +359,7 @@ document.addEventListener('click',function(e){
 });
 
 function setFilter(key,val){
+  FILTERS_TOUCHED=true;
   FILTERS[key]=val;
   var dd=document.getElementById('filterDd');
   dd.style.display='none';ACTIVE_DD=null;
@@ -371,7 +383,7 @@ function updateFilterTags(){
     +'<span style="font-size:11px;color:var(--text2);cursor:pointer;text-decoration:underline;margin-left:4px;white-space:nowrap;" onclick="clearAllFilters()">全解除</span>';
 }
 
-function clearAllFilters(){FILTERS={payMethod:'',status:'',payStatus:''};updateFilterBtns();updateFilterTags();applyFilters();}
+function clearAllFilters(){FILTERS_TOUCHED=true;FILTERS={payMethod:'',status:'',payStatus:''};updateFilterBtns();updateFilterTags();applyFilters();}
 
 function applyFilters(){
   var from=document.getElementById('dateFrom').value;

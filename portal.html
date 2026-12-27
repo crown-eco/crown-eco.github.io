@@ -174,7 +174,7 @@ tbody tr:hover { background: rgba(79,140,255,.04); }
     <div id="paymentAlert" style="display:none;position:relative;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:7px 14px;align-items:center;gap:12px;cursor:pointer;flex-shrink:0;" onclick="location.href=window.ECOPITA_SITE.baseUrl + '/cases.html'">
       <div id="payAlertBadge" style="position:absolute;top:-8px;right:-8px;background:#E24B4A;color:#fff;font-size:11px;font-weight:500;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;"></div>
       <div>
-        <div style="font-size:10px;color:var(--text2);">期限超過・未入金</div>
+        <div id="payAlertLabel" style="font-size:10px;color:var(--text2);">期限超過・未入金</div>
         <div id="payAlertAmount" style="font-size:15px;font-weight:500;color:var(--red);font-family:'JetBrains Mono',monospace;"></div>
       </div>
       <div style="font-size:12px;color:var(--accent);white-space:nowrap;">一覧 →</div>
@@ -765,8 +765,16 @@ function render(json, period) {
   if (ps.count > 0) {
     document.getElementById('payAlertBadge').textContent = ps.count;
     document.getElementById('payAlertAmount').textContent = fmtYen(ps.total || 0);
+    document.getElementById('payAlertLabel').textContent = '期限超過・未入金';
+    document.getElementById('payAlertBadge').style.display = 'flex';
     payAlert.style.display = 'flex';
-  } else { payAlert.style.display = 'none'; }
+  } else {
+    // 未入金が無くても案件一覧への入口を出す。
+    document.getElementById('payAlertLabel').textContent = '案件一覧';
+    document.getElementById('payAlertAmount').textContent = '';
+    document.getElementById('payAlertBadge').style.display = 'none';
+    payAlert.style.display = 'flex';
+  }
 
   var kpis = [
     { label: '受付数',     value: s.total_received,   unit: '件', color: 'var(--text)',   dot: 'var(--text2)' },
