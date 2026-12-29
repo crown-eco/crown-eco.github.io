@@ -609,12 +609,14 @@ thead th.num,thead th.num .sort-btn{justify-content:flex-end}
 
 var GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyvjri6i0fe11hzfoqfhSxWCsn1aP2WyT9ELZOzNMrVyEOx-ZsKqlhJQONzlaFLmPw/exec';
 var SESSION = window.ECOPITA_SESSION || null;
+var managerDashboard_ = window.ECOPITA_MANAGER_SWITCH?.open(SESSION, true);
 
 if (SESSION && !canUseDashboard_()) {
   location.replace(window.ECOPITA_SITE.baseUrl + '/portal.html');
 }
 // グループのサイトでは、全体管理者でもそのグループだけを表示する。権限はサーバ側で判定する。
 function siteGroup_() {
+  if (managerDashboard_) return managerDashboard_.id();
   var g = String(window.ECOPITA_SITE && window.ECOPITA_SITE.group || 'main').trim().toLowerCase();
   return /^[a-z0-9_]+$/.test(g) && g !== 'main' ? g : '';
 }
@@ -668,7 +670,8 @@ function renderGroupControls_() {
   document.getElementById('rankingSection').classList.toggle('group-view', groupMode);
   document.getElementById('dashboardTitle').textContent = groupMode ? String(STATE.group && STATE.group.display_name || '') + ' ダッシュボード' : '会社収益ダッシュボード';
   var select = document.getElementById('groupSelect');
-  document.getElementById('groupSelectField').style.display = isAdminSession_() && !siteGroup_() ? '' : 'none';
+  if (managerDashboard_) managerDashboard_.paint();
+  else document.getElementById('groupSelectField').style.display = isAdminSession_() && !siteGroup_() ? '' : 'none';
   if (isAdminSession_() && !siteGroup_()) {
     select.innerHTML = '<option value="all">全体</option>' + STATE.groups.map(function(group) {
       return '<option value="' + esc_(groupSelectionValue_(group.id)) + '">' + esc_(group.display_name) + '</option>';
@@ -1390,6 +1393,7 @@ async function loadDashboard_(interactionStartedAt) {
     location.replace(window.ECOPITA_SITE.baseUrl + '/portal.html');
     return;
   }
+  if (managerDashboard_ && !managerDashboard_.verify()) return;
   var requestVersion = ++STATE.dashboardRequestVersion;
   if (window.DashboardAnalytics) window.DashboardAnalytics.invalidate();
   var requestStartedAt = Number(interactionStartedAt);
@@ -1405,7 +1409,7 @@ async function loadDashboard_(interactionStartedAt) {
     period_type: STATE.periodType,
     start_date: range.start,
     end_date: range.end,
-    group: isAdminSession_() ? (siteGroup_() || STATE.groupSelection || 'all') : '',
+    group: managerDashboard_ ? siteGroup_() : isAdminSession_() ? (siteGroup_() || STATE.groupSelection || 'all') : '',
     ua: navigator.userAgent || ''
   };
   try { window.ECOPITA_COMPANY_SHADOW.start(payload, requestVersion); } catch (ignored) {}
@@ -1421,12 +1425,24 @@ async function loadDashboard_(interactionStartedAt) {
       return window.ECOPITA_COMPANY_DIRECT.load(payload,callApi_,dashboardCurrent,timing);
     }
     var f5Dashboard = window.ECOPITA_COMPANY_DASHBOARD;
-    var res = await (f5Dashboard
+    var otherCompany = managerDashboard_ && payload.siteGroup !== window.ECOPITA_SITE.group;
+    if (otherCompany) usedExistingDashboard = true;
+    var res = otherCompany ? await callApi_(payload) : await (f5Dashboard
       ? f5Dashboard.load(payload,loadExistingDashboard,dashboardCurrent,cloudRead.signal)
       : loadExistingDashboard());
     if (!usedExistingDashboard && res?.ok) timing.path = 'cloud';
     var responseReceivedAt = dashboardPerformanceNow_();
     if (requestVersion !== STATE.dashboardRequestVersion) return;
+    if (managerDashboard_) {
+      if (!managerDashboard_.verify()) return;
+      if (res?.ok && (res.ok !== true || res.mode !== 'group' || res.group?.id !== payload.siteGroup)) {
+        if (!managerDashboard_.back()) showState_('error', '表示する会社を確認できませんでした');
+        return;
+      }
+      if (!res?.ok && [res?.error, res?.reason].some(function (v) {
+        return v === 'permission_denied' || v === 'unavailable';
+      }) && managerDashboard_.back()) return;
+    }
     if (!res || !res.ok) {
       if (res && (res.error === 'permission_denied' || res.reason === 'permission_denied' || res.error === 'unavailable')) {
         showState_('error', '管理者のみ閲覧できます', '権限がないため会社収益ダッシュボードは開けません。業務成績ポータルへ戻ります。');
@@ -1472,6 +1488,10 @@ async function loadDashboard_(interactionStartedAt) {
     try { window.ECOPITA_COMPANY_SHADOW.observe(res, payload, requestVersion); } catch (ignored) {}
   } catch (err) {
     if (requestVersion !== STATE.dashboardRequestVersion) return;
+    if (otherCompany) {
+      if (!managerDashboard_.verify()) return;
+      if (managerDashboard_.back()) return;
+    }
     showState_('error', '読み込みに失敗しました', err.message || String(err));
   } finally {
     try {

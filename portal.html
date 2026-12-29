@@ -575,11 +575,14 @@ var PortalGroupDirect = (function() {
   return {eligible:eligible, resolve:resolve};
 })();
 
+var managerRead_;
 async function fetchData(retryCount, revokedRetried){
   var cloudStartedAt;
   try{cloudStartedAt=window.performance?.now?.();}catch(ignored){}
   retryCount=retryCount||0;
-  var company = window.ECOPITA_PORTAL_COMPANY;
+  if (!managerRead_) managerRead_ = window.ECOPITA_MANAGER_SWITCH?.open(displaySession_(), false);
+  if (managerRead_ && !managerRead_.verify()) return;
+  var company = managerRead_ || window.ECOPITA_PORTAL_COMPANY;
   var restoring = company && company.prepare();
   var request=await displayRequest_('json');if(!request)return;
   if(restoring || window.ECOPITA_COMPANY_READ.mode('portal',request.companyGroup)==='primary')request.cached=null;
@@ -596,7 +599,8 @@ async function fetchData(retryCount, revokedRetried){
   var wantsCompanyExpense=!!request.companyGroup||window.ECOPITA_SITE.group!=='main';
   if(wantsCompanyExpense)params+='&expense_body_version=1';
   if(PortalGroupDirect.eligible(request))params+='&portal_direct_group_v=1';
-  if(request.companyGroup)params+='&portalSite=main&siteGroup='+encodeURIComponent(request.companyGroup);
+  if(managerRead_ && request.companyGroup)params+='&siteGroup='+encodeURIComponent(request.companyGroup);
+  else if(request.companyGroup)params+='&portalSite=main&siteGroup='+encodeURIComponent(request.companyGroup);
   else if(window.ECOPITA_SITE.group!=='main')params+='&siteGroup='+encodeURIComponent(window.ECOPITA_SITE.group);
   if(request.from)params+='&from='+encodeURIComponent(request.from);if(request.to)params+='&to='+encodeURIComponent(request.to);
   if(request.viewAs)params+='&view_as='+encodeURIComponent(request.viewAs);
@@ -647,6 +651,10 @@ async function fetchData(retryCount, revokedRetried){
     }
     if(f5Blocked||!displayCurrent_(request))return;
     if(!usedLegacy)timing.path='cloud';
+    if(managerRead_ && (json?.companyReadBlocked || json?.portalHidden ||
+        [json?.error,json?.reason,json?.message].some(function (v) {
+          return ['permission_denied','TARGET_ACCESS_REVOKED','このグループでは使いません'].includes(v);
+        })) && managerRead_.back())return;
     if(json?.companyReadBlocked){
       clearDisplayCache_();discardCompanyDisplay_();request.cached=null;
       document.getElementById('mainScreen').style.display='none';
@@ -683,7 +691,7 @@ async function fetchData(retryCount, revokedRetried){
     if(company && !company.accept(json,request))return;
     STATE.data=json;document.getElementById('portalAccessMessage').style.display='none';
     render(json,request);document.getElementById('loadingScreen').style.display='none';document.getElementById('mainScreen').style.display='block';
-    if(usedLegacy)if(window.ECOPITA_COMPANY_READ.mode('portal',request.companyGroup)!=='primary')displaySave_(request,json);displayStatus_(displayStamp_(Date.now())+'・更新済み');
+    if(usedLegacy)if(!managerRead_ && window.ECOPITA_COMPANY_READ.mode('portal',request.companyGroup)!=='primary')displaySave_(request,json);displayStatus_(displayStamp_(Date.now())+'・更新済み');
     try{
       var latency=window.ECOPITA_SCREEN_LATENCY;
       if(timing.path!=='cloud'&&latency&&response){latency.bindResponse(json,response);latency.finish(screenTiming_,json,{url:GAS_URL,portal:true,token:request.token});}

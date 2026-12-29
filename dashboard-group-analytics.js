@@ -70,6 +70,11 @@
         ? f5.load(Object.assign({},payload,{period_type:unit}),legacy,active)
         : legacy());
       if(!active())throw new Error('cancelled');
+      if(window.managerDashboard_ && ((res?.ok && (res.mode!=='group'||res.group?.id!==scope.id)) ||
+          res?.error==='permission_denied'||res?.reason==='permission_denied')){
+        window.managerDashboard_.back();
+        throw new Error('permission_denied');
+      }
       var value=C.groupResponse(res,scope.id,range);
       G.cache.set(key,{time:Date.now(),value:value});
       return value;
@@ -80,6 +85,7 @@
     var mainSelected=!scope.site&&scope.id!=='all'&&window.ECOPITA_SITE?.group==='main';
     function active(){
       if(!G.active||version!==G.version)return false;
+      if(window.managerDashboard_ && !window.managerDashboard_.verify())return false;
       if(!mainSelected)return true;
       try {
         var saved=JSON.parse(window.localStorage.getItem('ecopita_session')||'null');

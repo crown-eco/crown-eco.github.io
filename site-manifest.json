@@ -26,13 +26,13 @@
     },
     {
       "path": "cases.html",
-      "size": 33718,
-      "sha256": "e52dc94de0e244863fa0f4bd6d1e623066d6ec3129febb976a738f6db0b57c01"
+      "size": 34337,
+      "sha256": "b94ac0a58cad1c0f6b822b2d18ba70e43d3c3d08d69937b886171b33733ca3b3"
     },
     {
       "path": "company_dashboard.html",
-      "size": 94354,
-      "sha256": "416beb486d32dda526c2199b6b367c24e32c3ac8955c64612834d5c40b231826"
+      "size": 95454,
+      "sha256": "213231e62dc9a9c2b1818ac2d10e1ef0668b442ec51cbf6a4d99ada5bc719a4f"
     },
     {
       "path": "company-dashboard-f5.js",
@@ -56,8 +56,8 @@
     },
     {
       "path": "dashboard-group-analytics.js",
-      "size": 27138,
-      "sha256": "d8521851feb0e93d10ea2c5b3819a024104d3e367fa67b97bc373dcc47507b1d"
+      "size": 27501,
+      "sha256": "0637ea4ac0c2779683b988789cb7058e75167f0e84134e8822460475340766b4"
     },
     {
       "path": "docs.html",
@@ -126,8 +126,8 @@
     },
     {
       "path": "portal.html",
-      "size": 66631,
-      "sha256": "f66ad4d782fc45116aac8bc2e16b9f7f8e57fbfca8623ac337761012782bcc15"
+      "size": 67250,
+      "sha256": "36f2a89a0622b87d72b6df120270e75cafa86382622a6e17d7aedaf9fc5533b9"
     },
     {
       "path": "privacy.html",
@@ -211,8 +211,8 @@
     },
     {
       "path": "shared-site-config.js",
-      "size": 39960,
-      "sha256": "d0828f13be92306acac4b2e418ff18316ad4a8a08e7dce78502869bbdd0c7df3"
+      "size": 45422,
+      "sha256": "f21212adbc6e8777b11d97efb49bf029fe80eeb925d28faa98c86dcee723eae2"
     },
     {
       "path": "write-async-status.js",
@@ -238,6 +238,11 @@
       "path": "shared-document-read.js",
       "size": 5250,
       "sha256": "2875e41d6b9bd06cfdb08204aef90a7c55dfed1856b9ac0f03e2684f1996da80"
+    },
+    {
+      "path": "manager-company-switch.js",
+      "size": 5337,
+      "sha256": "fb5af596406f6e75f8dfd230db4b55f027996ce86562d668d2b88c036a50e1bd"
     }
   ],
   "file_sources": [
@@ -249,15 +254,15 @@
     },
     {
       "path": "cases.html",
-      "source_commit": "138a8ee68edbc33e0ba1206d391a509e9a7a9626",
-      "source_sha256": "1da1f7ae45e36ec0f9d601b77217b823d3123ca137f9dbe942db232c4079cdd7",
-      "sha256": "e52dc94de0e244863fa0f4bd6d1e623066d6ec3129febb976a738f6db0b57c01"
+      "source_commit": "595f89958e3d1bce14e49bcaef76fa31dab45c2e",
+      "source_sha256": "04037f49b725b5cf2f2369b5ed0fe783425c454792c56a6da2e4a46e1d891485",
+      "sha256": "b94ac0a58cad1c0f6b822b2d18ba70e43d3c3d08d69937b886171b33733ca3b3"
     },
     {
       "path": "company_dashboard.html",
-      "source_commit": "d66f6b60c99efd4543022c519a0a5e5a65c5bc48",
-      "source_sha256": "9065471ad9ea3d78ab76d4b01cc854b03593805bd6bdbe8aff648287f8bd32b9",
-      "sha256": "416beb486d32dda526c2199b6b367c24e32c3ac8955c64612834d5c40b231826"
+      "source_commit": "595f89958e3d1bce14e49bcaef76fa31dab45c2e",
+      "source_sha256": "345e8e7ff899fb017e6086b4e7765ff1520e097f9fcdb763ca53261d553ca5cf",
+      "sha256": "213231e62dc9a9c2b1818ac2d10e1ef0668b442ec51cbf6a4d99ada5bc719a4f"
     },
     {
       "path": "company-advconfirm-f5.js",
@@ -285,9 +290,9 @@
     },
     {
       "path": "dashboard-group-analytics.js",
-      "source_commit": "334d49b116cff7a41be5e074d1d035836ee6a70c",
-      "source_sha256": "d8521851feb0e93d10ea2c5b3819a024104d3e367fa67b97bc373dcc47507b1d",
-      "sha256": "d8521851feb0e93d10ea2c5b3819a024104d3e367fa67b97bc373dcc47507b1d"
+      "source_commit": "595f89958e3d1bce14e49bcaef76fa31dab45c2e",
+      "source_sha256": "0637ea4ac0c2779683b988789cb7058e75167f0e84134e8822460475340766b4",
+      "sha256": "0637ea4ac0c2779683b988789cb7058e75167f0e84134e8822460475340766b4"
     },
     {
       "path": "document-command.mjs",
@@ -350,10 +355,16 @@
       "sha256": "2befc9019037ff63d7bf4d4a27f9738e86e5628576f6ee316aeb0af598a3da7e"
     },
     {
+      "path": "manager-company-switch.js",
+      "source_commit": "595f89958e3d1bce14e49bcaef76fa31dab45c2e",
+      "source_sha256": "fb5af596406f6e75f8dfd230db4b55f027996ce86562d668d2b88c036a50e1bd",
+      "sha256": "fb5af596406f6e75f8dfd230db4b55f027996ce86562d668d2b88c036a50e1bd"
+    },
+    {
       "path": "portal.html",
-      "source_commit": "138a8ee68edbc33e0ba1206d391a509e9a7a9626",
-      "source_sha256": "86c05fc2efe2b9f5965b246e97767c4e942e6251c7ef585e985419cee72e4f8e",
-      "sha256": "f66ad4d782fc45116aac8bc2e16b9f7f8e57fbfca8623ac337761012782bcc15"
+      "source_commit": "595f89958e3d1bce14e49bcaef76fa31dab45c2e",
+      "source_sha256": "96dba6ba04a28e1d72da1f18f8c866adf9247a9ce298c7227bac2c6b9cec07ab",
+      "sha256": "36f2a89a0622b87d72b6df120270e75cafa86382622a6e17d7aedaf9fc5533b9"
     },
     {
       "path": "quote.html",
@@ -423,9 +434,9 @@
     },
     {
       "path": "shared-site-config.js",
-      "source_commit": "1319aea493dfd3c235364d401ba4148631c8b976",
+      "source_commit": "595f89958e3d1bce14e49bcaef76fa31dab45c2e",
       "source_sha256": "13c4ba68263b10e2ad87b36402f20c2067bd574ed857e0d8fc17528bc2deaa41",
-      "sha256": "d0828f13be92306acac4b2e418ff18316ad4a8a08e7dce78502869bbdd0c7df3"
+      "sha256": "f21212adbc6e8777b11d97efb49bf029fe80eeb925d28faa98c86dcee723eae2"
     }
   ]
 }
