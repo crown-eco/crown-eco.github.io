@@ -12,9 +12,14 @@
   const halted = new Set(['terminated','conflict','manual','rejected','legacy_completed','legacy_unknown']);
   const recordKey = (actor, operation) => `ecopita_s4_command_v1:${actor}:${operation}`;
 
+  function companySite(site) {
+    if (site?.siteSlot === 'site_4') return site.groupId === 'btl';
+    return ['site_2','site_3'].includes(site?.siteSlot) && site.groupId !== 'btl';
+  }
+
   function reservationCompany(config, formSite = root.ECOPITA_FORM_READ_SITE) {
     const group = config?.groupId;
-    return ['site_2','site_3'].includes(config?.siteSlot) && typeof group === 'string' &&
+    return companySite(config) && typeof group === 'string' &&
       /^[a-z][a-z0-9_]{0,31}$/.test(group) && group !== 'main' && formSite?.groupId === group &&
       formSite.siteSlot === config.siteSlot && root.ECOPITA_SITE?.group === group ? group : null;
   }
@@ -44,7 +49,7 @@
     if (!session?.token || !/^\d{4}$/.test(String(session.staffId))) return null;
     if (formSite?.siteSlot === 'main' && session.groupId === 'main') return 'main';
     const group = formSite?.groupId;
-    return ['site_2','site_3'].includes(formSite?.siteSlot) && typeof group === 'string' &&
+    return companySite(formSite) && typeof group === 'string' &&
       /^[a-z][a-z0-9_]{0,31}$/.test(group) && group !== 'main' &&
       root.ECOPITA_SITE?.group === group && (session.groupId === group ||
         session.isAdmin !== true && String(session.role || '').toLowerCase() !== 'admin' &&
@@ -68,21 +73,27 @@
 
   function mode(config, formSite, session, screen) {
     const requested = config?.[screen] || 'gas';
+    if (requested === 'cloud' && (root.ECOPITA_SITE?.group === 'btl' ||
+        [config,formSite].some(site => site?.siteSlot === 'site_4' || site?.groupId === 'btl')) &&
+        !(root.ECOPITA_SITE?.group === 'btl' && [config,formSite].every(site =>
+          site?.siteSlot === 'site_4' && site.groupId === 'btl'))) return 'unavailable';
     if (screen === 'reserve' && requested === 'cloud' && (config.siteSlot || config.groupId)) {
       const group = reservationCompany(config, formSite);
       if (group && !reservationSession(session,group)) return 'gas';
       return group && session?.token && /^\d{4}$/.test(String(session.staffId)) &&
         Array.isArray(config.pilotStaff) && config.pilotStaff.length === 0 ? 'cloud' : 'unavailable';
     }
-    if (requested === 'cloud' && ['estimate','expense'].includes(screen) && ['site_2','site_3'].includes(formSite?.siteSlot)) {
-      if (screen === 'estimate') {
+    if (requested === 'cloud' && ['estimate','expense'].includes(screen) && companySite(formSite)) {
+      // Keep the original pilot and fallback order on the two earlier sites.
+      if (screen === 'estimate' && formSite.siteSlot !== 'site_4') {
         if (Array.isArray(config.pilotStaff) && config.pilotStaff.length &&
             !config.pilotStaff.map(String).includes(String(session?.staffId))) return 'gas';
         const group = reportGroup(formSite,session);
         return group && reportsByCloud(session,group) ? 'cloud' : 'gas';
       }
-      const group = screenGroup(formSite,session);
+      const group = screen === 'estimate' ? reportGroup(formSite,session) : screenGroup(formSite,session);
       if (!group) return 'unavailable';
+      if (screen === 'estimate' && !reportsByCloud(session,group)) return 'gas';
       if (Array.isArray(config.pilotStaff) && config.pilotStaff.length && !config.pilotStaff.map(String).includes(String(session.staffId))) return 'gas';
       return 'cloud';
     }
@@ -186,7 +197,8 @@
       if (raw === null) return null;
       const entry = JSON.parse(raw);
       if (!entry || !uuid.test(entry.operationId) || !uuid.test(entry.clientRequestId) || !/^[0-9a-f]{64}$/.test(entry.digest) ||
-          !['pending','accepted','recent_cancelled','legacy_ready','legacy_started','device_legacy_started','duplicate_warning','cloud_completed','refused','source_rejected',...halted].includes(entry.phase)) throw Error('command_record');
+          !['pending','accepted','recent_cancelled','legacy_ready','legacy_started','device_legacy_started','duplicate_warning','cloud_completed','refused','source_rejected',...halted].includes(entry.phase) ||
+          entry.replacement && !(uuid.test(entry.replacement.operationId) && uuid.test(entry.replacement.clientRequestId) && Number.isSafeInteger(entry.replacement.postedAt))) throw Error('command_record');
       return entry;
     };
     const save = (key, entry) => storage.setItem(key, JSON.stringify(entry));
@@ -265,6 +277,11 @@
     }
 
     // Called inside the same submission lock. No confirmation is stored or replayed by status reads.
+    function reportSourceShape(source) {
+      const keys=Object.keys(source).sort().join(',');
+      return keys==='reportSource' || keys==='replacesOperationId,reportSource' &&
+        source.reportSource?.report_attachment?.mode==='selected_invoice' && uuid.test(source.replacesOperationId??'');
+    }
     async function recentReport(session, entry, source, data) {
       const recent=data?.recent;
       if (!session.group || session.group==='main' || entry.phase!=='pending' ||
@@ -278,7 +295,7 @@
           new Date(recent.date).toISOString()!==recent.date ||
           ![recent.status,recent.payment_method].every(v=>typeof v==='string' && !/[\x00-\x1F\x7F]/.test(v)) ||
           source?.reportSource?.report_submission_token!==entry.clientRequestId ||
-          Object.keys(source).join(',')!=='reportSource' || session.hash!==entry.digest) return blocked;
+          !reportSourceShape(source) || session.hash!==entry.digest) return blocked;
       const snapshot=JSON.stringify(source);
       const live=()=>current('report',session) && storage.getItem(session.key)===JSON.stringify(entry) &&
         JSON.stringify(source)===snapshot;
@@ -301,6 +318,49 @@
       if (!current('report',session)) return relogin;
       if (storage.getItem(session.key)!==JSON.stringify(next) || answer?.status===428) return blocked;
       return interpret('report',session,next,answer);
+    }
+
+    // The server stopped a report that it had taken, because another report on the same case came first.
+    // The answer says nothing about that report. Reading it never changes the record or sends anything.
+    const stoppedByRecent = (session, entry, reply) => session.group!=='main' && entry.reportHasAttachment===true &&
+      ['accepted','pending'].includes(entry.phase) && entry.observedPrevious!==true && reply?.status===423 &&
+      Object.keys(reply.data).sort().join(',')==='contract,operationId,reason,state' &&
+      reply.data.operationId===entry.operationId && reply.data.state==='hold' && reply.data.reason==='recent_confirm';
+    const askStopped = (session, options) => options?.askStopped===true && current('report',session) && options.current?.()===true ?
+      {state:'recent_confirm',stopped:storage.getItem(session.key)} : wait;
+    const holdsReport = reply => [200,202].includes(reply?.status) && (inProgress.has(reply.data.state) || reply.data.state==='completed');
+    const knowsReport = (reply, operationId) => reply?.data.operationId===operationId &&
+      (holdsReport(reply) || reply.status===423 && reply.data.state==='hold' && typeof reply.data.reason==='string');
+
+    // The server holds the report that was sent in place of a stopped one. From here on only its number is read.
+    function takeReplacement(session, entry) {
+      const {replacement,...rest}=entry;
+      const taken={...rest,operationId:replacement.operationId,postedAt:replacement.postedAt,phase:'accepted',deferredSelection:true};
+      if (storage.getItem(session.key)===JSON.stringify(entry)) {
+        try { save(session.key,taken); } catch { /* The record already holds the number. A later read does this again. */ }
+      }
+      return taken;
+    }
+    // A stopped number that has been replaced only answers that a person must look at it. Read the new number first.
+    async function readReplacement(session, entry) {
+      const {operationId,postedAt}=entry.replacement, resending={result:{state:'waiting',resending:true}};
+      const read=async id=>{
+        const reply=await request(session.token,'operations/'+id);
+        return !current('report',session) || reply?.status===401 ? null : {reply,known:knowsReport(reply,id)};
+      };
+      const next=await read(operationId);
+      if (!next) return {result:relogin};
+      if (next.known) return {entry:takeReplacement(session,entry),reply:next.reply};
+      // Ask again only after the server says it does not know the number and an earlier POST can no longer be running.
+      if (next.reply?.status!==423 || Math.abs(Date.now()-postedAt)<30_000) return resending;
+      const old=await read(entry.operationId);
+      if (!old) return {result:relogin};
+      if (!old.known) return resending;
+      if (old.reply.data.reason!=='manual_required') return {entry,reply:old.reply};
+      // It has been replaced. Look for the new number once more before a person is sent to the office. Keep both numbers.
+      const again=await read(operationId);
+      if (!again) return {result:relogin};
+      return again.known ? {entry:takeReplacement(session,entry),reply:again.reply} : {result:{state:'manual',deferredSelection:true}};
     }
 
     function interpret(operation, session, entry, reply, readOnly = false) {
@@ -386,9 +446,11 @@
         return operation === 'expense' ? { state: 'completed', settled: reply.data.settled } : { state: 'completed' };
       }
       if ((reply.status === 200 || reply.status === 202) && inProgress.has(value)) {
+        const deferredSelection=operation==='report' && session.group!=='main' && entry.reportHasAttachment===true &&
+          (entry.deferredSelection===true || !readOnly && reply.status===202 && value==='accepted');
         if (recordPresent && (entry.phase !== 'accepted' || entry.retryAfterRead))
-          save(session.key, { ...entry, phase: 'accepted', retryAfterRead: false });
-        return { state: 'accepted' };
+          save(session.key, { ...entry, phase: 'accepted', retryAfterRead: false, ...(deferredSelection?{deferredSelection:true}:{}) });
+        return { state: 'accepted', ...(deferredSelection?{deferredSelection:true}:{}) };
       }
       if (session.companyReservation && !readOnly && reply.status===423 && value==='hold') {
         return {state:'reservation_unconfirmed'};
@@ -433,6 +495,22 @@
       return {state:'legacy_unknown'};
     }
 
+    // Only a scoped POST refusal may retire this exact Cloud request. A
+    // status lookup, generic hold, or late reply can never allocate a number.
+    function renewExpiredReport(session, entry, reply, renew) {
+      if (session.group==='main' || !screenSite || screenGroup(screenSite,getSession())!==session.group ||
+          reply?.status!==423 ||
+          reply.data?.state!=='hold' || reply.data.reason!=='anchor_expired' ||
+          reply.data.operationId!==entry.operationId ||
+          Object.keys(reply.data).sort().join(',')!=='contract,operationId,reason,state') return;
+      if (typeof renew!=='function' || !locks?.request || entry.phase!=='pending' ||
+          !current('report',session) || !reportsByCloud(getSession(),session.group) ||
+          storage.getItem(session.key)!==JSON.stringify(entry) ||
+          renew(entry.clientRequestId)!==true) return wait;
+      storage.removeItem(session.key);
+      return {state:'renewed'};
+    }
+
     function allowsLegacyPost(reply,entry) {
       return reply?.status===423 && reply.data.operationId===entry.operationId &&
         reply.data.state==='hold' && reply.data.reason==='legacy_allowed';
@@ -454,6 +532,19 @@
     // A background poll still records the closed phase and stops as before.
     function reconcileClosed(operation, session, entry, reply, options) {
       if (!options || session.companyReservation) return null;
+      if (operation==='report' && session.group!=='main' && reply?.status===423 &&
+          reply.data.operationId===entry.operationId && reply.data.state==='hold' && reply.data.reason==='invoice_reselect') {
+        if (!['accepted','pending'].includes(entry.phase) || !entry.reportHasAttachment ||
+            options.selectionToken!==entry.clientRequestId || typeof options.releaseSelection!=='function' ||
+            !current(operation,session) || options.current?.()!==true ||
+            JSON.stringify(load(session.key))!==JSON.stringify(entry)) return wait;
+        storage.removeItem(session.key);
+        let released=false;
+        try { released=options.releaseSelection(entry.operationId)===true; }
+        finally { if (!released && !storage.getItem(session.key)) save(session.key,entry); }
+        return released ? {state:'invoice_reselect'} : wait;
+      }
+      if (options.selectionOnly) return null;
       const closed = closedPhases.has(entry.phase);
       const termination = reply?.status === 423 && reply.data.operationId === entry.operationId &&
         reply.data.state === 'hold' && reply.data.reason === 'command_terminated';
@@ -570,12 +661,16 @@
     }
 
     async function status(operation, session, entry, reportExit, closedOptions) {
+      // A read outage does not cancel an acknowledged submission. This marker
+      // only affects the notice, never authorization, retries or completion.
+      const notice=result=>operation==='report' && session.group!=='main' && entry.deferredSelection===true &&
+        ['waiting','accepted','manual'].includes(result.state) ? {...result,deferredSelection:true} : result;
       if (operation==='report' && entry.phase==='recent_cancelled') {
         // A 428 left a Cloud route claim but no saved report. Never repost on a poll.
         if (!reportExit?.retryCancelled) return {state:'recent_cancelled'};
         const source=reportExit.source, report=source?.reportSource;
         if (!session.group || session.group==='main' || !report ||
-            Object.keys(source).join(',')!=='reportSource' || Object.hasOwn(report,'confirm_new_report') ||
+            !reportSourceShape(source) || Object.hasOwn(report,'confirm_new_report') ||
             report.report_submission_token!==entry.clientRequestId ||
             report.case_id!==report.report_submission_case_id || typeof report.case_id!=='string' ||
             !/^\d{14}$/.test(report.report_submission_at ?? '')) return blocked;
@@ -605,7 +700,7 @@
       if (entry.phase==='legacy_completed') return {state:'completed',legacy:true};
       if (session.companyReservation && entry.phase==='device_legacy_started') return {state:'legacy_unknown'};
       if (halted.has(entry.phase) && !(session.companyReservation && closedPhases.has(entry.phase)) &&
-          !(closedOptions && closedPhases.has(entry.phase))) return { state: entry.phase };
+          !(closedOptions && closedPhases.has(entry.phase))) return notice({ state: entry.phase });
       if (!current(operation, session)) return relogin;
       const source=reportExit?.source, report=source?.reportSource;
       const reportSource = operation==='report' && entry.phase==='pending' &&
@@ -619,10 +714,16 @@
       const permitLegacy=typeof reportExit?.legacy==='function';
       const headers = sameReport && permitLegacy && typeof entry.reportProof==='string' ? {'x-report-window-proof':entry.reportProof} : undefined;
       if (!current(operation, session)) return relogin;
-      const reply=await request(session.token,`operations/${entry.operationId}`,undefined,headers);
+      let reply;
+      if (operation==='report' && entry.replacement) {
+        const read=await readReplacement(session,entry);
+        if (read.result) return read.result;
+        ({entry,reply}=read);
+      } else reply=await request(session.token,`operations/${entry.operationId}`,undefined,headers);
       if (!current(operation, session)) return relogin;
+      if (operation==='report' && stoppedByRecent(session,entry,reply)) return askStopped(session,closedOptions);
       const reconciled = reconcileClosed(operation,session,entry,reply,closedOptions);
-      if (reconciled) return reconciled;
+      if (reconciled) return notice(reconciled);
       if (headers && reply?.status===200 && reply.data.state==='legacy_allowed' && reply.data.operationId===undefined) {
         const latest=load(session.key);
         if (!latest || latest.phase!=='pending' || latest.operationId!==entry.operationId ||
@@ -662,6 +763,8 @@
           save(session.key,next);
           const answer=await request(session.token,operation,{operationId:next.operationId,clientRequestId:next.clientRequestId,payload:source});
           if (!current(operation,session)) return relogin;
+          const renewed=operation==='report' && renewExpiredReport(session,next,answer,reportExit?.renewExpired);
+          if (renewed) return renewed;
           if (restoreEditedConflict(session,next,answer)) return {state:'conflict'};
           if (answer?.data.operationId===next.operationId && typeof answer.data.reportProof==='string' &&
               /^[A-Za-z0-9_-]{40,2048}$/.test(answer.data.reportProof)) {
@@ -691,6 +794,8 @@
         save(session.key,next);
         const answer=await request(session.token,operation,{operationId:next.operationId,clientRequestId:next.clientRequestId,payload:source});
         if (!current(operation,session)) return relogin;
+        const renewed=operation==='report' && renewExpiredReport(session,next,answer,reportExit?.renewExpired);
+        if (renewed) return renewed;
         if (restoreEditedConflict(session,next,answer)) return {state:'conflict'};
         if (permitLegacy && allowsLegacyPost(answer,next)) return dispatchReportLegacy(session,next,reportExit.legacy,true);
         if (operation==='report' && session.group!=='main' && answer?.status===428)
@@ -700,7 +805,7 @@
       const result = interpret(operation, session, entry, reply, true);
       // This read may not have compared the contents. Tell the screen when the completed record holds another report.
       return operation==='report' && result.state==='completed' && entry.digest!==session.hash ?
-        {...result,previousReport:true,previousAttachment:entry.reportHasAttachment===true} : result;
+        {...result,previousReport:true,previousAttachment:entry.reportHasAttachment===true} : notice(result);
     }
 
     return {
@@ -813,14 +918,24 @@
       readPreviousReport(identity,clientRequestId,resolution,closedOptions) {
         return exclusive('report',identity,async session=>{
           const previous=reportRecord(session,clientRequestId);
-          if (!previous || !['accepted','manual','terminated'].includes(previous.entry.phase)) return wait;
-          if (previous.entry.phase!=='accepted') return status('report',previous.session,previous.entry,undefined,closedOptions);
-          const reply=await request(session.token,`operations/${previous.entry.operationId}`);
+          // The reply to a selected invoice can be lost and the page closed. Its state is read on open as well.
+          const unanswered=previous?.entry.phase==='pending' && closedOptions?.askStopped===true;
+          if (!previous || !unanswered && !['accepted','manual','terminated'].includes(previous.entry.phase)) return wait;
+          if (!unanswered && previous.entry.phase!=='accepted') return status('report',previous.session,previous.entry,undefined,closedOptions);
+          let reply;
+          if (previous.entry.replacement) {
+            const read=await readReplacement(previous.session,previous.entry);
+            if (read.result) return read.result;
+            previous.entry=read.entry;
+            reply=read.reply;
+          } else reply=await request(session.token,`operations/${previous.entry.operationId}`);
           if (!current('report',session)) return relogin;
+          if (stoppedByRecent(session,previous.entry,reply)) return askStopped(previous.session,closedOptions);
           const reconciled = reconcileClosed('report',previous.session,previous.entry,reply,closedOptions);
           if (reconciled) return reconciled;
           if (reply?.status===200 && reply.data.operationId===previous.entry.operationId &&
               reply.data.state==='completed') {
+            if (unanswered) save(previous.session.key,{...previous.entry,phase:'accepted'});
             if (!previous.entry.observedPrevious) return {state:'completed',previousOperationId:previous.entry.operationId};
             if (!locks?.request || typeof resolution?.choose!=='function' || typeof resolution?.replace!=='function' ||
                 await resolution.choose()!=='continue') return {state:'previous_content'};
@@ -834,6 +949,38 @@
           }
           return interpret('report',previous.session,previous.entry,reply,true);
         },clientRequestId);
+      },
+      // A person has answered that the stopped report is another, new one. The answer is not stored, so it sends
+      // at most once. The new number is kept beside the stopped one before it is sent.
+      resendStoppedReport(identity,clientRequestId,{stopped,source,stamp},closedOptions) {
+        return exclusive('report',identity,session=>withRestartLock(session.legacyKey+':stopped:'+clientRequestId,async ()=>{
+          const prior=reportRecord(session,clientRequestId), report=source?.reportSource;
+          if (!prior || report?.report_submission_token!==clientRequestId ||
+              report.report_attachment?.mode!=='selected_invoice') return blocked;
+          const key=prior.session.key;
+          // The question was about this exact record. Another tab, another login or an edit takes the answer away.
+          const asked=()=>current('report',session) && closedOptions.current()===true && storage.getItem(key)===stopped;
+          const now=await status('report',prior.session,prior.entry,undefined,closedOptions);
+          if (now.state!=='recent_confirm' || !asked()) return now;
+          const entry=load(key);
+          const payload=next=>({reportSource:{...report,report_submission_token:next.clientRequestId,report_submission_at:next.at},
+            confirm_new_report:true,replacesOperationId:entry.operationId});
+          let next=entry.replacement;
+          // The same report keeps the number that an earlier answer gave it. The server takes a number for 48 hours.
+          if (!next || Math.abs(Date.now()-next.postedAt)>=86_400_000 || await digest(payload(next))!==next.wireDigest) {
+            next={operationId:crypto.randomUUID(),clientRequestId:crypto.randomUUID(),at:stamp()};
+            next.wireDigest=await digest(payload(next));
+          }
+          if (!asked()) return wait;
+          const sending={...entry,phase:'accepted',digest:session.hash,replacement:{...next,postedAt:Date.now()}};
+          save(key,sending);
+          const answer=await request(session.token,'report',{operationId:next.operationId,clientRequestId:next.clientRequestId,payload:payload(next)});
+          if (!current('report',session) || answer?.status===401) return relogin;
+          if (storage.getItem(key)!==JSON.stringify(sending)) return wait;
+          if (answer?.data.operationId!==next.operationId || !holdsReport(answer)) return answer?.status===403 ? {state:'denied'} :
+            answer?.status===423 && answer.data.reason==='input_invalid' ? {state:'rejected'} : wait;
+          return interpret('report',prior.session,takeReplacement(prior.session,sending),answer);
+        }),clientRequestId);
       },
       forgetPreviousReport(identity,clientRequestId,operationId) {
         return exclusive('report',identity,session=>{
@@ -860,7 +1007,7 @@
           save(session.key,{...pending,phase:'pending',retryAfterRead:true});
         });
       },
-      submit({ operation, payload, allowLegacy, legacy, inputIdentity = payload, clientRequestId, confirmationRef, closedOptions, caseScope }) {
+      submit({ operation, payload, allowLegacy, legacy, inputIdentity = payload, clientRequestId, confirmationRef, closedOptions, caseScope, renewExpired }) {
         return exclusive(operation, inputIdentity, async session => {
           if (session.companyReservation) return companyReservationSubmit(session,payload,{legacy,allowLegacy});
           const hash = session.hash;
@@ -869,7 +1016,7 @@
           if (!current(operation,session)) return relogin;
           let entry = entryFor(session,true);
           if (clientRequestId !== undefined && !uuid.test(clientRequestId)) return blocked;
-          const reportExit=operation==='report'?{source:payload,retryCancelled:()=>true,legacy:allowLegacy===true?legacy:undefined}:undefined;
+          const reportExit=operation==='report'?{source:payload,renewExpired,retryCancelled:()=>true,legacy:allowLegacy===true?legacy:undefined}:undefined;
           if (operation === 'report' && !entry) {
             const prior=reportRecord(session,clientRequestId);
             if (prior) return prior.entry.phase==='legacy_started' ? blocked : status(operation,prior.session,prior.entry,reportExit);
@@ -915,6 +1062,8 @@
           const reply = await request(session.token, operation, { operationId: entry.operationId, clientRequestId: entry.clientRequestId,
             payload:commandInput(entry,payload),...(confirmationRef===undefined?{}:{confirmationRef}) });
           if (!current(operation, session)) return relogin;
+          const renewed=operation==='report' && renewExpiredReport(session,entry,reply,renewExpired);
+          if (renewed) return renewed;
           if (operation==='report' && session.group!=='main' && reply?.status===428)
             return recentReport(session,entry,payload,reply.data);
           if (operation==='report' && reply?.data?.operationId===entry.operationId &&

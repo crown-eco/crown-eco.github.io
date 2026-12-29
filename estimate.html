@@ -162,6 +162,10 @@ input[type="date"]{width:100%;max-width:100%;box-sizing:border-box;-webkit-appea
 
   <!-- ===== メイン画面 ===== -->
   <div id="main_view">
+    <div class="card hidden" id="report_reselect_notice" role="alert">
+      <strong>請求書を選び直してください</strong>
+      <p>選んだ請求書では登録できませんでした。報告はまだ登録されていません。請求書の合計と報告の金額が同じかを見て、請求書を選び直すか金額を直してから、もう一度送ってください。</p>
+    </div>
     <div id="report_page_1">
 
     <!-- お客様情報（手入力用：パラメータなし時のみ表示） -->
@@ -1047,7 +1051,7 @@ input[type="date"]{width:100%;max-width:100%;box-sizing:border-box;-webkit-appea
 <script src="./shared-screen-latency.js?v=20260930-gap-v1"></script>
 <script src="./write-async-status.js?v=20260930-gap-v1"></script>
 <script src="./shared-consent-photo.js?v=20261218-1241b"></script>
-<script src="./s4-screen-command.js?v=20261224-2045"></script>
+<script src="./s4-screen-command.js?v=20261225-2251"></script>
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-read-wiring.js"></script>
 <script>
@@ -1233,6 +1237,7 @@ function reportPreparePendingSubmission_(payload, nowMs, previousSent, completed
   if (existing?.documentRoute) {
     envelope.documentRoute = existing.documentRoute;
     envelope.documentGroup = existing.documentGroup;
+    if (existing.selectedInvoice) envelope.selectedInvoice = true;
   }
   // Another tab may have sent a draft that is only left in the memory of this page.
   if (existing && !previousSent && (existing.restored || !localStorage.getItem(reportPendingStorageKey_(caseId)))) envelope.restored = true;
@@ -4690,6 +4695,14 @@ function _showRecentReportChoice_(recent, windowMinutes, previousCompleted) {
 
 
 
+// The server stopped this report because another one on the same case came first. Same window, same two buttons.
+function reportAskStopped_() {
+  var answer = _showRecentReportChoice_(null,0,true), overlay = document.getElementById('recent_report_choice_overlay');
+  overlay.querySelector('h2').textContent = '前の報告を確認してください';
+  overlay.querySelector('p').textContent = 'この案件には、ほかの報告がもう入っています。いま止まっている報告は、まだ登録されていません。これは別の新しい報告ですか？';
+  return answer;
+}
+
 var reportCommand, reportPollStop, reportCloudSending = false;
 var reportSentOnPage_ = new Map(), reportPriorChecks_ = new Map(), reportRetiredPreview_;
 var reportClosedPreviewState_, reportClosedNotices_ = new Map(), reportManualOpenChecks_ = new Map();
@@ -4792,6 +4805,76 @@ function reportClosedOptions_(payload,current) {
   }};
 }
 
+function reportReselectKey_(payload) {
+  var base = reportClosedNoticeKey_(payload);
+  return base && base + ':invoice_reselect';
+}
+
+// Hold the original reference until a new choice has reached the server.
+function reportSelectionStatus_(payload,current,options) {
+  if (payload.report_attachment?.mode !== 'selected_invoice' || !reportDocumentSite_()) return options;
+  return Object.assign({},options,{current:current,askStopped:true,selectionOnly:!options,selectionToken:payload.report_submission_token,
+    releaseSelection:function(operationId) {
+      var key = reportReselectKey_(payload), group = reportScreenGroup_();
+      var saved = JSON.parse(localStorage.getItem(reportPendingStorageKey_(payload.case_id)));
+      if (!key || !current() || !reportDocumentOwner_(payload,group) || saved?.documentRoute !== 'cloud' ||
+          saved.documentGroup !== group || saved.sent || saved.intake_id || !reportSamePreview_(saved.payload,payload) ||
+          reportBusinessSubmissionKey_(saved.payload,true) !== reportBusinessSubmissionKey_(payload,true)) return false;
+      var previous = localStorage.getItem(key);
+      var marker = JSON.stringify({operationId:operationId,token:payload.report_submission_token});
+      localStorage.setItem(key,marker);
+      if (reportClearPendingSubmission_(payload,undefined,undefined,true)) return true;
+      if (localStorage.getItem(key) === marker) {
+        if (previous) localStorage.setItem(key,previous); else localStorage.removeItem(key);
+      }
+      return false;
+    }});
+}
+
+function reportShowInvoiceReselect_(payload) {
+  reportSentOnPage_.delete(payload.report_submission_token);
+  reportCompletedCloudStamp_.set(payload.case_id,payload.report_submission_at);
+  if (reportSamePreview_(window._pendingPayload,payload)) {
+    window._pendingPayload = null;
+    hidePreview();
+  }
+  reportAttachmentUi_.selected = null;
+  document.getElementById('report_invoice_items').replaceChildren();
+  document.getElementById('report_pending_notice').classList.add('hidden');
+  reportReselectNotice_(payload.case_id);
+  void reportLoadInvoiceCandidates_(true);
+}
+
+function reportReselectNotice_(caseId) {
+  var notice = document.getElementById('report_reselect_notice');
+  notice.dataset.caseId = caseId;
+  notice.classList.toggle('hidden',!caseId);
+}
+
+// Another report of this case has been taken, so nothing is left to choose again. A mark that stays would put
+// the old number on the next report, and the server refuses a number that has been replaced.
+function reportForgetReselect_(payload) {
+  var key = reportReselectKey_(payload);
+  try {
+    var marker = key && JSON.parse(localStorage.getItem(key));
+    if (!marker || marker.token === payload.report_submission_token) return;
+    localStorage.removeItem(key);
+  } catch (_) { return; }
+  reportReselectNotice_('');
+}
+
+// The page can be closed before another invoice is sent. Say it again while the server still waits for one.
+// Returns nothing when the mark is right or gone, and the state when the server gave no clear answer.
+async function reportRemindReselect_(caseId, session) {
+  var key = reportReselectKey_({case_id:caseId}), raw = key && localStorage.getItem(key), marker = raw && JSON.parse(raw);
+  if (!marker) return;
+  var stopped = await reportReadOwnOperation_({operationId:marker.operationId,session:session},true);
+  if (reportAttachmentCase_() !== caseId || localStorage.getItem(key) !== raw) return 'waiting';
+  if (stopped.state === 'invoice_reselect') reportReselectNotice_(caseId);
+  else if (['completed','manual','terminated'].includes(stopped.state)) localStorage.removeItem(key);
+  else return stopped.state;
+}
+
 function reportShowClosedResult_(payload, state) {
   var message = state === 'previous_terminated' ? reportTerminatedMessage_ : reportClosedCompletedMessage_;
   reportSentOnPage_.delete(payload.report_submission_token);
@@ -4812,15 +4895,18 @@ function reportShowClosedResult_(payload, state) {
 }
 
 function reportCheckPriorOnOpen_(caseId) {
+  if (document.getElementById('report_reselect_notice').dataset.caseId !== caseId) reportReselectNotice_('');
   if (!caseId || reportCloudSending || !reportScreenGroup_() || !window.ECOPITA_S4_COMMAND ||
       reportPriorChecks_.has(caseId)) return;
   var session = window.ECOPITA_SESSION;
   var check = Promise.resolve().then(async function() {
     var saved = reportReadPendingSubmission_(caseId, Date.now());
-    if (!saved || saved.sent || saved.intake_id) return;
+    if (!saved) return reportRemindReselect_(caseId,session);
+    if (saved.sent || saved.intake_id) return;
     var payload = saved.payload, token = payload.report_submission_token;
     var client = reportCloudClient_(), identity = reportCloudIdentity_(payload);
     var phase = await client.reportDraftPhase?.(identity,token);
+    if (!phase || phase === 'recent_cancelled' || phase === 'rejected') return reportRemindReselect_(caseId,session);
     if (phase === 'manual' || phase === 'terminated') {
       if (reportManualOpenChecks_.get(token) === session) return;
       reportManualOpenChecks_.set(token,session);
@@ -4831,13 +4917,27 @@ function reportCheckPriorOnOpen_(caseId) {
       if (current() && ['previous_terminated','closed_completed'].includes(closed.state)) reportShowClosedResult_(payload,closed.state);
       return;
     }
-    if (phase !== 'accepted' || !reportIsPriorCloudDraft_(saved,payload)) return;
-    var result = await client.readPreviousReport(identity,token);
+    var selected = reportSelectedCloud_(payload,saved) && reportWriteRoute() === 'cloud';
+    if (phase !== 'accepted' && !(selected && phase === 'pending') || !reportIsPriorCloudDraft_(saved,payload)) return;
+    var result = await client.readPreviousReport(identity,token,undefined,reportSelectionStatus_(payload,function() {
+      return window.ECOPITA_SESSION === session && reportAttachmentCase_() === caseId;
+    }));
+    if (result.state === 'invoice_reselect') { reportShowInvoiceReselect_(payload); return; }
+    if (selected && (result.state === 'recent_confirm' || result.resending)) {
+      // Show the stopped report and ask about it. Opening the page never sends anything.
+      if (window.ECOPITA_SESSION !== session || reportAttachmentCase_() !== caseId ||
+          document.getElementById('main_view').classList.contains('hidden')) return;
+      reportShowPreparedPreview_(payload);
+      void confirmSend(true);
+      return;
+    }
+    if (selected && result.state === 'waiting') return reportRemindReselect_(caseId,session);
     if (result.state !== 'completed' || !result.previousOperationId ||
         window.ECOPITA_SESSION !== session || reportAttachmentCase_() !== caseId ||
         !await reportForgetCompletedCloudDraft_(client,identity,payload,result.previousOperationId)) return;
     if (window.ECOPITA_SESSION !== session || reportAttachmentCase_() !== caseId) return;
     var preview = window._pendingPayload;
+    reportForgetReselect_(payload);
     reportCompletedCloudStamp_.set(caseId,payload.report_submission_at);
     if (preview?.report_submission_token === token) reportRetiredPreview_ = preview;
     reportMarkPriorDone_(caseId);
@@ -4857,7 +4957,8 @@ async function chooseRecentReport_(recent, minutes, snapshot) {
   var session=window.ECOPITA_SESSION, preview=window._pendingPayload;
   function live() {
     return preview && window.ECOPITA_SESSION===session && window._pendingPayload===preview &&
-      reportWriteRoute()==='cloud' && JSON.stringify(generalReportSourceBody(preview))===snapshot;
+      reportWriteRoute()==='cloud' && JSON.stringify(generalReportSourceBody(preview,
+        reportSelectedCloud_(preview,reportDocumentReceipt_(preview.case_id))))===snapshot;
   }
   if (!live()) return;
   var answer=await _showRecentReportChoice_(recent,minutes);
@@ -4870,28 +4971,41 @@ function reportCloudClient_() {
     getSession:function() { return window.ECOPITA_SESSION; }, storage:window.localStorage,
     fetch:function(url,init) {
       if (init?.method === 'POST' && new URL(url).pathname === '/interface/f5/command/report') {
-        var sent = JSON.parse(init.body), shown = window._pendingPayload;
-        reportSentOnPage_.set(sent.clientRequestId,{operationId:sent.operationId,session:window.ECOPITA_SESSION,
-          content:shown && reportCloudIdentity_(shown)[1],attachment:!!shown?.report_attachment});
+        var sent = JSON.parse(init.body), shown = window._pendingPayload, replaced = sent.payload?.replacesOperationId;
+        var own = {operationId:sent.operationId,session:window.ECOPITA_SESSION,
+          content:shown && reportCloudIdentity_(shown)[1],attachment:!!shown?.report_attachment};
+        reportSentOnPage_.set(sent.clientRequestId,own);
+        if (replaced) {
+          // The draft keeps its number while a stopped report is sent again. A sibling tab may still hold the stopped number.
+          if (shown) reportSentOnPage_.set(shown.report_submission_token,own);
+          try { localStorage.setItem(reportReplacedKey_(replaced),sent.operationId); } catch (_) {}
+        }
       }
       return window.fetch(url,init);
     }, crypto:window.crypto, locks:navigator.locks, indexedDB:window.indexedDB});
   return reportCommand;
 }
 
+function reportReplacedKey_(operationId) {
+  return 'ecopita_report_replaced_v1:' + operationId;
+}
+
 // A sibling tab can remove the command record after confirming completion.
 // Use only the operation actually posted by this page, with the same session.
-async function reportReadOwnOperation_(sent) {
+// Once it has been replaced, only the newest number tells how the report went.
+async function reportReadOwnOperation_(sent, exact) {
   if (window.ECOPITA_SESSION !== sent.session) return {state:'relogin'};
+  var operationId = sent.operationId;
+  for (var i = 0, next; !exact && i < 100 && (next = localStorage.getItem(reportReplacedKey_(operationId))); i++) operationId = next;
   var base = window.ECOPITA_FORM_READ_SITE.baseUrl;
-  var url = new URL('/interface/f5/command/operations/' + encodeURIComponent(sent.operationId),base);
+  var url = new URL('/interface/f5/command/operations/' + encodeURIComponent(operationId),base);
   try {
     var response = await window.fetch(url.href,{method:'GET',credentials:'omit',redirect:'error',
       signal:AbortSignal.timeout(10000),headers:{authorization:'Bearer '+sent.session.token,'x-command-contract':'f5-command-fake-v1'}});
     if (window.ECOPITA_SESSION !== sent.session || response.status === 401) return {state:'relogin'};
     var data = await response.json();
     if (window.ECOPITA_SESSION === sent.session && data.contract === 'f5-command-fake-v1' &&
-        data.operationId === sent.operationId) {
+        data.operationId === operationId) {
       if (response.status === 200 && data.state === 'completed') {
         // The screen may now hold a different report under the same number.
         var shown = window._pendingPayload;
@@ -4901,6 +5015,7 @@ async function reportReadOwnOperation_(sent) {
       if (response.status === 423 && data.state === 'hold') {
         if (data.reason === 'manual_required') return {state:'manual'};
         if (data.reason === 'command_terminated') return {state:'terminated'};
+        if (data.reason === 'invoice_reselect') return {state:'invoice_reselect'};
       }
     }
   } catch (_) {}
@@ -4991,6 +5106,20 @@ async function reportClearRejectedDraftForEdit_(payload) {
     if (result.state === 'relogin') window.ECOPITA_RELOGIN?.();
     throw new Error('前回の送信結果を確認してください。');
   }
+  // A selected report refused before acceptance can be corrected. Re-check the
+  // owner, route and unchanged draft after the asynchronous command lookup.
+  if (phase === 'rejected' && earlier.selectedInvoice === true && earlier.documentRoute === 'cloud' &&
+      earlier.payload.report_attachment?.mode === 'selected_invoice' && payload.report_attachment?.mode === 'selected_invoice') {
+    var ownerSession = window.ECOPITA_SESSION;
+    if (!await client.wasRejected('report',identity) || ownerSession !== window.ECOPITA_SESSION ||
+        !reportDocumentOwner_(earlier.payload,earlier.documentGroup) || payload.case_id !== earlier.payload.case_id ||
+        String(payload.staff_id) !== String(earlier.payload.staff_id) ||
+        !reportDocumentEnabled_() || !reportSelectedCloud_(payload,null) || reportOldGasCase_(payload) ||
+        JSON.stringify(reportReadPendingSubmission_(payload.case_id,Date.now())) !== JSON.stringify(earlier) ||
+        !reportClearPendingSubmission_(earlier.payload,undefined,undefined,true))
+      throw new Error('前回の送信結果を確認してください。');
+    return;
+  }
   // A retained Cloud ID must not become a fresh GAS request after an edit.
   if (phase === 'rejected' && (reportDocumentEnabled_() || earlier.documentRoute === 'cloud') &&
       reportNeedsDocument_(payload)) return;
@@ -5013,8 +5142,26 @@ function reportNeedsDocument_(p) {
     p.report_attachment?.mode === 'selected_invoice' ||
     p.report_attachment?.mode === 'auto_invoice' ||
     p.auto_issue_invoice === true ||
-    (p.has_estimate === true && Array.isArray(p.estimate_repairs) && p.estimate_repairs.length > 0) ||
+    reportHasEstimateDocument_(p);
+}
+
+function reportHasEstimateDocument_(p) {
+  return (p.has_estimate === true && Array.isArray(p.estimate_repairs) && p.estimate_repairs.length > 0) ||
     (p.has_diag_estimate === true && !!p.diag_estimate_fee);
+}
+
+// Only a fresh company submission consults the opt-in. A retry keeps the
+// receipt outside the report, just like every other document submission.
+function reportSelectedCloud_(p, receipt) {
+  if (reportPracticeCase_(p?.case_id)) return false;
+  var site = window.ECOPITA_FORM_READ_SITE;
+  if (!reportDocumentSite_() || !site.groupId || site.groupId === 'main' || site.groupId !== window.ECOPITA_SITE?.group ||
+      p?.report_attachment?.mode !== 'selected_invoice') return false;
+  // A draft can also keep the Cloud ID of an earlier report without an invoice. That one follows the document route.
+  if (receipt) return receipt.documentRoute === 'cloud' && receipt.selectedInvoice === true && reportSamePreview_(receipt.payload,p);
+  if (!reportDocumentEnabled_()) return site.reportSelectedInvoice === true;
+  return window.ECOPITA_S4_SCREENS?.reportSelectedInvoiceCloud === true &&
+    p.auto_issue_invoice !== true && !reportHasEstimateDocument_(p);
 }
 
 function reportDocumentOwner_(p, group) {
@@ -5085,7 +5232,7 @@ function reportGasRecovery_(caseId) {
   catch (_) { return false; }
 }
 
-function reportDocumentCurrent_(p, decision) {
+function reportDocumentCurrent_(p, decision, renewing) {
   var saved = reportReadPendingSubmission_(p.case_id, Date.now());
   var durable = JSON.parse(localStorage.getItem(reportPendingStorageKey_(p.case_id)));
   return reportSamePreview_(durable?.payload,p) && durable.sent === saved?.sent &&
@@ -5093,7 +5240,53 @@ function reportDocumentCurrent_(p, decision) {
     reportAttachmentSession_() === decision.token && reportDocumentOwner_(p,decision.group) &&
     reportSamePreview_(saved?.payload,p) && (!saved.documentRoute ||
       saved.documentRoute === decision.route && saved.documentGroup === decision.group) &&
-    reportBusinessSubmissionKey_(saved.payload,true) === reportBusinessSubmissionKey_(p,true);
+    (reportBusinessSubmissionKey_(saved.payload,true) === reportBusinessSubmissionKey_(p,true) ||
+     renewing === true && reportSameStagedRenewal_(saved.payload,p));
+}
+
+// Two tabs may have staged the same image under different temporary IDs.
+// Only a confirmed expired submission may discard those IDs before re-selection.
+function reportSameStagedRenewal_(saved, p) {
+  var a = reportStagedPhoto_(saved), b = reportStagedPhoto_(p);
+  if (!a || !b || !a.photo_id || !b.photo_id || !/^[a-f0-9]{64}$/.test(a.sha256) ||
+      a.sha256 !== b.sha256 || a.mime !== b.mime) return false;
+  var copy = reportPendingSafePayload_(p);
+  copy.report_attachment.photo.photo_id = a.photo_id;
+  return reportBusinessSubmissionKey_(saved,true) === reportBusinessSubmissionKey_(copy,true);
+}
+
+// Runs inside the old request's Web Lock, after a specific Cloud refusal.
+// Persist the new draft before releasing the old command. Never send it here.
+function reportRenewExpiredCloud_(p, decision, token) {
+  if (!decision || decision.route !== 'cloud' || p.report_submission_token !== token ||
+      reportWriteRoute() !== 'cloud' || reportAttachmentCase_() !== p.case_id ||
+      !reportDocumentCurrent_(p,decision,true) || reportSamePreview_(window._submittedPayload,p) ||
+      reportEditedAfterPreview_) return false;
+  var saved = reportReadPendingSubmission_(p.case_id,Date.now());
+  if (!saved || saved.sent || saved.intake_id || saved.restored || saved.documentRoute !== 'cloud') return false;
+  var key = reportPendingStorageKey_(p.case_id) + ':renewed:' + token;
+  var next = JSON.parse(localStorage.getItem(key));
+  if (!next) {
+    next = {report_submission_at:reportSubmissionJstStamp_(),report_submission_token:reportSubmissionUuid_()};
+    if (next.report_submission_token === token) return false;
+    localStorage.setItem(key,JSON.stringify(next));
+  }
+  if (!REPORT_SUBMISSION_TOKEN_RE_.test(next.report_submission_token) || next.report_submission_token === token ||
+      !/^\d{14}$/.test(next.report_submission_at)) return false;
+  var fresh = Object.assign({},saved.payload,{report_submission_at:next.report_submission_at,
+    report_submission_token:next.report_submission_token});
+  delete fresh.confirm_new_report;
+  // Keep only the image fingerprint. A grant or stage belongs to the old number.
+  if (reportStagedPhoto_(fresh)) {
+    var oldPhoto = fresh.report_attachment.photo;
+    fresh.report_attachment = Object.assign({},fresh.report_attachment,{
+      photo:{mime:oldPhoto.mime,sha256:oldPhoto.sha256}
+    });
+    delete fresh.report_attachment_operation_id;
+  }
+  reportSavePendingEnvelope_({version:1,case_id:p.case_id,saved_at_ms:Date.now(),sent:false,
+    payload:fresh});
+  return true;
 }
 
 function reportPinDocument_(p, decision) {
@@ -5101,7 +5294,8 @@ function reportPinDocument_(p, decision) {
   var saved = reportReadPendingSubmission_(p.case_id, Date.now());
   if (!saved.documentRoute) {
     if (saved.sent || saved.intake_id) return false;
-    reportSavePendingEnvelope_(Object.assign({},saved,{documentRoute:decision.route,documentGroup:decision.group}));
+    reportSavePendingEnvelope_(Object.assign({},saved,{documentRoute:decision.route,documentGroup:decision.group},
+      decision.selectedInvoice ? {selectedInvoice:true} : {}));
   }
   return true;
 }
@@ -5125,7 +5319,7 @@ function reportS4Read_(operation, selectors) {
   return reportWriteRoute() === 'cloud' ? window.ECOPITA_S4_READ?.read(operation, selectors) : undefined;
 }
 
-function generalReportSourceBody(payload) {
+function generalReportSourceBody(payload, selectedCloud) {
   var fields = ('case_id staff_id contract_status equipment visit_date name tel address banchi building email customer_type ' +
     'company_name contact_name payment_method transfer_name transfer_deadline today_repairs today_total estimate_repairs ' +
     'estimate_total diag_fee coupon_codes payment_splits staff_memo has_estimate has_diag_estimate estimate_doc_type ' +
@@ -5139,7 +5333,11 @@ function generalReportSourceBody(payload) {
     var attachment = payload.report_attachment;
     if (attachment.schema !== 1 || !['paper_slip','selected_invoice','auto_invoice'].includes(attachment.mode)) return null;
     report.report_attachment = {schema:attachment.schema,mode:attachment.mode};
-    if (window.ECOPITA_S4_SCREENS?.slip === true) {
+    if (selectedCloud) {
+      if (typeof attachment.invoice_key !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(attachment.invoice_key) ||
+          typeof attachment.source_digest !== 'string' || !/^[a-f0-9]{64}$/.test(attachment.source_digest)) return null;
+      report.report_attachment = {schema:2,mode:attachment.mode,invoice_key:attachment.invoice_key,source_digest:attachment.source_digest};
+    } else if (window.ECOPITA_S4_SCREENS?.slip === true) {
       var staged = reportStagedPhoto_(payload);
       var nonce = staged && reportStagedNonce_(payload, staged);
       if (nonce && staged.photo_id === staged.photo_id.toLowerCase() &&
@@ -5151,10 +5349,17 @@ function generalReportSourceBody(payload) {
       }
     }
   }
+  if (selectedCloud) {
+    var key = reportReselectKey_(payload), marker = key && JSON.parse(localStorage.getItem(key));
+    if (marker) {
+      if (marker.token === payload.report_submission_token || !marker.operationId) return null;
+      return {reportSource:report,replacesOperationId:marker.operationId};
+    }
+  }
   return {reportSource:report};
 }
 
-async function confirmSend() {
+async function confirmSend(opened) {
   if (reportSendInFlight_ || reportCloudSending ||
       window._pendingPayload && window._submittedPayload === window._pendingPayload) return;
   var photoRetry = reportPhotoRetries_.get(window._pendingPayload);
@@ -5166,10 +5371,12 @@ async function confirmSend() {
   } catch (error) { alert(error.message); return; }
   var gasOnlyCase = route === 'cloud' && (reportOldGasCase_(preview) ||
     reportDocumentSite_() && reportPracticeCase_(preview?.case_id));
-  var protectedReport = !!receipt || gasOnlyCase || active && route === 'cloud';
+  var selectedCloud = route === 'cloud' && !gasOnlyCase && reportSelectedCloud_(preview,receipt);
+  var protectedReport = !!receipt || gasOnlyCase || selectedCloud || active && route === 'cloud';
   var decision = protectedReport && preview ? {
     session:window.ECOPITA_SESSION, token:reportAttachmentSession_(), group:reportScreenGroup_(),
-    route:receipt?.documentRoute || (gasOnlyCase || reportNeedsDocument_(preview) ? 'gas' : 'cloud')
+    route:receipt?.documentRoute || (gasOnlyCase || !selectedCloud && reportNeedsDocument_(preview) ? 'gas' : 'cloud'),
+    selectedInvoice:selectedCloud
   } : null;
   if (active && !reportScreenGroup_()) { window.ECOPITA_RELOGIN?.(); return; }
   if (!protectedReport && route === 'gas' && (!reportScreenGroup_() || !window.ECOPITA_S4_COMMAND)) return sendGasReport();
@@ -5181,6 +5388,7 @@ async function confirmSend() {
   button.disabled = true;
   button.textContent = '送信中...';
   reportSendNotice_('');
+  var askStopped, stopped = false;
   function display(result) {
     var here = reportAttachmentCase_() === String(payload?.case_id).trim() && window._pendingPayload?.case_id === payload.case_id;
     var onForm = reportSamePreview_(window._pendingPayload,payload) && document.getElementById('preview_view').classList.contains('hidden');
@@ -5203,6 +5411,31 @@ async function confirmSend() {
     if (!reportSamePreview_(window._pendingPayload,payload) ||
         reportSamePreview_(window._submittedPayload,payload) ||
         window._pendingPayload !== payload && (result.legacy || button.textContent === '受付状況を確認')) return;
+    if (result.state === 'renewed') {
+      if (reportPollStop) reportPollStop();
+      reportSentOnPage_.delete(payload.report_submission_token);
+      delete reportStagedPhotoNonceMemory_[payload.report_submission_token];
+      window._pendingPayload = null;
+      hidePreview();
+      button.disabled = false;
+      button.textContent = '送信する';
+      var notice = document.getElementById('report_pending_notice');
+      var again = '';
+      if (reportStagedPhoto_(payload)) {
+        var ui = reportAttachmentUi_;
+        ui.photo = null; ui.photoBusy = false; ui.photoSelection++;
+        var previewImage = document.getElementById('report_slip_photo_preview');
+        previewImage.style.display = 'none';
+        previewImage.removeAttribute('src');
+        again = '写真をもう一度選んでください。';
+        document.getElementById('report_slip_photo_status').textContent = again;
+      }
+      notice.textContent = '前回の送信情報が古くなっていました。' + again +
+        '内容を確かめて、もう一度送信してください。ほかの端末で送り終えた時は、送らないでください。';
+      notice.classList.remove('hidden');
+      alert(notice.textContent);
+      return;
+    }
     if (result.state==='recent_cancelled') {
       reportSentOnPage_.delete(payload.report_submission_token);
       button.disabled=false;
@@ -5213,6 +5446,18 @@ async function confirmSend() {
     button.disabled = result.state === 'accepted' || result.state === 'completed';
     if (button.disabled && !result.legacy && reportSentOnPage_.has(payload.report_submission_token)) reportClearPriorDone_(payload.case_id);
     button.textContent = result.state === 'accepted' ? '確認中...' : '送信する';
+    // A report known to have stopped is not registered until its replacement is accepted. Do not say that it was received.
+    if (result.state !== 'waiting') stopped = result.state === 'recent_confirm';
+    var deferredSelection = selectedCloud && result.deferredSelection === true && !stopped;
+    if (selectedCloud && result.state === 'invoice_reselect') { reportShowInvoiceReselect_(payload); return; }
+    if (selectedCloud && result.state === 'recent_confirm') {
+      reportSendNotice_('');
+      document.getElementById('report_pending_notice').classList.add('hidden');
+      void askStopped(result.stopped);
+      return;
+    }
+    if (['accepted','completed'].includes(result.state)) reportForgetReselect_(payload);
+    if (deferredSelection && ['manual','waiting'].includes(result.state)) button.textContent = '受付状況を確認';
     reportSendNotice_('');
     if (result.state === 'relogin') {
       if (!window._ecopitaReloginShown && window.ECOPITA_RELOGIN) {
@@ -5258,7 +5503,10 @@ async function confirmSend() {
       reportAttachmentUi_.photo=null;
       document.getElementById('report_slip_photo_status').textContent='写真をもう一度選んでください。';
     }
-    notice.textContent = result.state === 'previous_completed' ? reportPreviousCompletedMessage_ :
+    notice.textContent = deferredSelection && result.state === 'accepted' ? '受け付けました。選んだ請求書を確認しています。再送は不要です。' :
+      deferredSelection && result.state === 'manual' ? '確認が必要です。再送せず、運営に連絡してください。' :
+      deferredSelection && result.state === 'waiting' ? '受け付けました。選んだ請求書を確認しています。再送は不要です。' :
+      result.state === 'previous_completed' ? reportPreviousCompletedMessage_ :
       result.state === 'previous_content' ? '前の内容で受け付けています。別の報告の時は、「戻って修正」を押して、もう一度この画面へ進んでください。内容を直す時は運営に連絡してください。' :
       result.state === 'photo_reselect' ? '写真をもう一度選んで、送信してください。' :
       result.state === 'denied' ? REPORT_CASE_OWNER_MISMATCH_MESSAGE_ :
@@ -5352,10 +5600,12 @@ async function confirmSend() {
     var canPrepare = !gasOnlyCase && !previous?.sent && !previous?.intake_id && !/^(?:CP|EC|HC)-0+$/.test(payload.case_id);
     var session = window.ECOPITA_SESSION;
     async function readReportStatus(onPress) {
-      var closedOptions = onPress ? reportClosedOptions_(payload,function() {
+      var sameSelection = function() {
         return window._pendingPayload === payload && window.ECOPITA_SESSION === session &&
           reportAttachmentCase_() === payload.case_id;
-      }) : undefined;
+      };
+      var closedOptions = onPress ? reportClosedOptions_(payload,sameSelection) : undefined;
+      if (selectedCloud) closedOptions = reportSelectionStatus_(payload,sameSelection,closedOptions);
       var saved = reportReadPendingSubmission_(payload.case_id, Date.now());
       if (reportIsPriorCloudDraft_(saved,payload) &&
           await reportCommand.reportDraftPhase(identity,token) === 'accepted') {
@@ -5370,10 +5620,10 @@ async function confirmSend() {
         return {state:'previous_completed'};
       }
       var current = window._pendingPayload===payload && window.ECOPITA_SESSION===session;
-      var canRetry = canPrepare && !saved?.sent && !saved?.intake_id && current;
+      var canRetry = opened !== true && canPrepare && !saved?.sent && !saved?.intake_id && current;
       var fallback = !protectedReport && window.ECOPITA_S4_SCREENS?.gasFallback?.estimate===true;
-      var exit = canRetry && !(protectedReport && reportNeedsDocument_(payload)) && (route==='cloud' || fallback) ? {
-        source:generalReportSourceBody(payload),
+      var exit = canRetry && !(protectedReport && reportNeedsDocument_(payload) && !selectedCloud) && (route==='cloud' || fallback) ? {
+        source:generalReportSourceBody(payload,selectedCloud),
         retryCancelled:onPress===true && route==='cloud' ? function() {
           var latest=reportReadPendingSubmission_(payload.case_id,Date.now());
           return window._pendingPayload===payload && window.ECOPITA_SESSION===session &&
@@ -5386,6 +5636,7 @@ async function confirmSend() {
             ? sendGasReport({windowExit:true}) : {notSent:true};
         } : undefined
       } : undefined;
+      if (exit && onPress===true) exit.renewExpired = renewExpired;
       var posted = reportSentOnPage_.get(token);
       if (posted && !await reportCommand.hasPending('report',identity,token)) {
         var sharedState = reportSharedClosedState_(payload);
@@ -5412,6 +5663,36 @@ async function confirmSend() {
       }
       return result;
     }
+    // Only the answer in this window sends the stopped report again. It is given up when the report, the login or the case has changed.
+    askStopped = async function(record) {
+      // Any tab that shows the stopped report can follow its number, even if a sibling tab finishes it first.
+      if (!reportSentOnPage_.has(token)) reportSentOnPage_.set(token,{operationId:JSON.parse(record).operationId,session:session,
+        content:identity[1],attachment:!!payload.report_attachment});
+      var view = document.getElementById('preview_view');
+      if (view.classList.contains('hidden')) {
+        document.getElementById('main_view').classList.add('hidden');
+        view.classList.remove('hidden');
+        view.style.display = 'block';
+      }
+      var here = function() {
+        return window._pendingPayload === payload && window.ECOPITA_SESSION === session &&
+          reportAttachmentCase_() === payload.case_id && reportWriteRoute() === 'cloud';
+      };
+      if (await reportAskStopped_() !== 'continue' || !here() || reportCloudSending || reportSendInFlight_) return;
+      reportCloudSending = true;
+      button.disabled = true;
+      button.textContent = '送信中...';
+      try {
+        var sent = await reportCommand.resendStoppedReport(identity,token,{stopped:record,source:generalReportSourceBody(payload,selectedCloud),
+          stamp:function() { return reportSubmissionJstStamp_(Date.now()); }},reportSelectionStatus_(payload,here));
+        // A sibling tab can finish the report while this window is still open. Its record is gone then, so read how it went.
+        if (sent.state === 'blocked' && !await reportCommand.hasPending('report',identity,token)) sent = await readReportStatus(true);
+        display(sent);
+        if (['accepted','waiting'].includes(sent.state))
+          reportPollStop = window.ECOPITA_S4_COMMAND.poll({ document:document, report:display,read:readReportStatus });
+      } catch (_) { display({state:'blocked'}); }
+      finally { reportCloudSending = false; }
+    };
     reportClosedNotices_.delete(payload.case_id);
     var result;
     if (pending || own) {
@@ -5425,15 +5706,21 @@ async function confirmSend() {
       token = payload.report_submission_token;
       var durable = JSON.parse(localStorage.getItem(reportPendingStorageKey_(payload.case_id)));
       if (!reportSamePreview_(durable?.payload,payload)) { display({state:'waiting'}); return; }
-      var sourceBody = generalReportSourceBody(payload);
+      // The stopped report may have been handled since. The server refuses a number that it no longer waits for, and would refuse it for good.
+      var unsure = selectedCloud && await reportRemindReselect_(payload.case_id,session);
+      if (unsure) { display({state:unsure === 'relogin' ? unsure : 'blocked'}); return; }
+      if (window._pendingPayload !== payload) return;
+      var sourceBody = generalReportSourceBody(payload,selectedCloud);
       if (!sourceBody) { display({state:'blocked'}); return; }
       if (decision && !reportPinDocument_(payload,decision)) { display({state:'blocked'}); return; }
       result = await reportCommand.submit({ operation:'report', payload:sourceBody, inputIdentity:identity,
         clientRequestId:payload.report_submission_token, allowLegacy:!protectedReport && !pending && route === 'cloud' &&
           window.ECOPITA_S4_SCREENS?.gasFallback?.estimate === true,
+        renewExpired:renewExpired,
         legacy:protectedReport ? undefined : function() { return window._pendingPayload === payload ? sendGasReport({windowExit:true}) : {notSent:true}; } });
     } else { display({state:'blocked'}); return; }
     display(result);
+    function renewExpired(number) { return reportRenewExpiredCloud_(payload,decision,number); }
     if (result.state === 'accepted' || result.state === 'waiting') {
       reportPollStop = window.ECOPITA_S4_COMMAND.poll({ document:document, report:display,read:readReportStatus });
     }
@@ -5626,6 +5913,7 @@ async function sendGasReport(options) {
     if (reportStagedPhoto_(payload)) throw new Error('photo_receipt_unconfirmed');
     // サーバがsync成功をackした提出だけ消す。別タブの新しい未完了操作はtoken照合で消さない。
     reportClearPendingSubmission_(payload);
+    reportForgetReselect_(payload);
   } catch(e) {
     if (windowExit) {
       if (!dispatched) {

@@ -71,8 +71,8 @@
     },
     {
       "path": "estimate.html",
-      "size": 364405,
-      "sha256": "831d99da53704a1e3c3f235e8f686b329220044866c7986a1500197caa1d62ed"
+      "size": 382515,
+      "sha256": "6c4f0f4e7af7308c62f62b8262b2167cbea8488a39ea6375a5ca5460540ae6d6"
     },
     {
       "path": "expense.html",
@@ -221,8 +221,8 @@
     },
     {
       "path": "s4-screen-command.js",
-      "size": 61497,
-      "sha256": "5777a537d5c55f647937d963031114e4a1425f7776d40fc33572be4b2d7e76d0"
+      "size": 72607,
+      "sha256": "7d6eb33313e9b1268b07c708aea0d60bf9b1069397a2cc1a5b592a9b95079151"
     },
     {
       "path": "expense-photo.js",
@@ -297,9 +297,9 @@
     },
     {
       "path": "estimate.html",
-      "source_commit": "138a8ee68edbc33e0ba1206d391a509e9a7a9626",
-      "source_sha256": "23aad21bb9c809b1ea7964ea7245a707e64aa4c570cea1d8023ee67e9f5b7218",
-      "sha256": "831d99da53704a1e3c3f235e8f686b329220044866c7986a1500197caa1d62ed"
+      "source_commit": "e8055c41ffa0db3e29d4a07ade8eb339e259035c",
+      "source_sha256": "6cf56e47bbd1727fa832b8384ee7470c621fc5826e9d8801255a3f518eabdf72",
+      "sha256": "6c4f0f4e7af7308c62f62b8262b2167cbea8488a39ea6375a5ca5460540ae6d6"
     },
     {
       "path": "expense-photo.js",
@@ -381,9 +381,9 @@
     },
     {
       "path": "s4-screen-command.js",
-      "source_commit": "9b76e4576acc82421ec1883af3ad8313edfa3b4a",
-      "source_sha256": "f70bc097c23c1c31a9c76fc8e57e3598a3d9f9072daa24a745b5f6e7af7d4c2a",
-      "sha256": "5777a537d5c55f647937d963031114e4a1425f7776d40fc33572be4b2d7e76d0"
+      "source_commit": "e8055c41ffa0db3e29d4a07ade8eb339e259035c",
+      "source_sha256": "7e9fff77b3f4229739d7e48f97adb451ca94fc5321583d5115d00bf4ccc13b39",
+      "sha256": "7d6eb33313e9b1268b07c708aea0d60bf9b1069397a2cc1a5b592a9b95079151"
     },
     {
       "path": "shared-auth.js",
