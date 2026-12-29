@@ -341,6 +341,15 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
           if (flag === 'paused' || !live() || !root.S2FormRead.validCase(payload.case_id)) return failed;
           var response = await read();
           if (!live()) return failed;
+          if (response.status === 401) {
+            var refusal = await response.json();
+            if (refusal?.reason === 'session_invalid' && live() && !root._ecopitaReloginShown &&
+                typeof root.ECOPITA_RELOGIN === 'function') {
+              root._ecopitaReloginShown = true;
+              root.ECOPITA_RELOGIN();
+            }
+            return failed;
+          }
           if (response.status === 403) return {ok:false,companyReadBlocked:true,caseDenied:true};
           if (response.status !== 200) return failed;
           var body = await response.json();
@@ -352,8 +361,22 @@ window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,
             return {ok:true,case_id_valid:true,case_id:payload.case_id,can_issue:false,warning:value.warning,paid_rows:[]};
           }
           var dto = root.S2FormRead.companyReceipt(value,payload.case_id);
+          // Match the DB projector. An aggregate receipt can cover multiple payment rows.
+          function validReceiptRow(row) {
+            if (row.already_receipted === false && row.receipt_identity_state === 'no') {
+              return row.receipt_id === '' && row.receipt_originals.length === 0;
+            }
+            if (row.already_receipted !== true || row.receipt_identity_state !== 'yes' ||
+                !Number.isSafeInteger(dto.existing_receipt_count) || dto.existing_receipt_count < 1 ||
+                row.receipt_originals.length !== 1) return false;
+            var original = row.receipt_originals[0];
+            return typeof row.receipt_id === 'string' && /^RC-\d{6}-\d{4}-[A-Z0-9]{3}$/.test(row.receipt_id) &&
+              original.receipt_id === row.receipt_id &&
+              [original.tax_ex, original.tax, original.total_inc].every(function(n){ return Number.isSafeInteger(n) && n >= 0; }) &&
+              original.tax_ex + original.tax === original.total_inc;
+          }
           if (dto.can_issue !== true || dto.doc_requirement_met !== true || !dto.paid_rows.length ||
-              dto.paid_rows.some(function(row){ return row.already_receipted !== false || row.receipt_identity_state !== 'no'; })) return failed;
+              !dto.paid_rows.every(validReceiptRow)) return failed;
           return dto;
         } catch (_) { return failed; }
       })();
