@@ -1051,6 +1051,20 @@ async function lookupStaff() {
   }
 }
 
+function companyQuoteRoute_() {
+  var session=window.ECOPITA_SESSION;
+  var admin=session?.isAdmin===true || session?.groupAdmin===true || String(session?.role||'').toLowerCase()==='admin';
+  if (window.ECOPITA_DOCUMENT_F4?.quote===true) return admin ? 'gas' : 'direct';
+  if (!admin) {
+    for (var name of ['sessionStorage','localStorage']) {
+      try {
+        if (Object.keys(window[name]).some(key=>key.startsWith('ecopita_doc_f4:quote:'))) return 'resume';
+      } catch (_) {}
+    }
+  }
+  return 'legacy';
+}
+
 async function submitQuote() {
   if (gasP1SfGuard('quote_lookup', Q.case_id || paramCaseId, function(message) { showLkErr(message); })) return;
   var staffId = (window.ECOPITA_SESSION ? window.ECOPITA_SESSION.staffId : document.getElementById("q_staff_id").value.trim());
@@ -1132,7 +1146,7 @@ async function submitQuote() {
 
   document.getElementById('main_view').classList.add('hidden');
   document.getElementById('quote_preview').classList.remove('hidden');
-  if (window.ecopitaWarmDocumentSession) window.ecopitaWarmDocumentSession(GAS_API_URL);
+  if (window.ecopitaWarmDocumentSession && !['direct','resume'].includes(companyQuoteRoute_())) window.ecopitaWarmDocumentSession(GAS_API_URL);
   document.getElementById('quote_preview').scrollIntoView({ behavior: 'smooth' });
 }
 
@@ -1165,8 +1179,69 @@ async function confirmQuoteSend() {
     cc_emails: getCcEmails('quote')
   };
 
-  // Phase 1: 書類シート書き込み（同期）
   try {
+    var quoteRoute = companyQuoteRoute_();
+    if (quoteRoute==='direct' || quoteRoute==='resume') {
+      var documents = await import('./quote-command.mjs?v=20261225-company-quote-one');
+      var showAccepted = function() {
+        document.getElementById('quote_preview').classList.add('hidden');
+        document.getElementById('done_view').classList.remove('hidden');
+        document.getElementById('done_title').textContent = '見積書を受け付けました';
+        document.getElementById('done_detail').textContent = 'PDFの発行状況を確認しています。';
+      };
+      var f4 = await documents.submitF4DocumentFromPage('quote', syncPayload, showAccepted);
+      if (f4.state === 'retry') {
+        btn.disabled = false; btn.textContent = '発行する';
+        alert('いまは発行できません。入力はそのままです。少し待ってからもう一度押してください。');
+        return;
+      }
+      if (f4.state === 'refused') {
+        btn.disabled = false; btn.textContent = '発行する';
+        alert(f4.reason === 'assignment' ? '担当の案件ではないため、発行できません。' : '会社を確かめられないため、発行できません。');
+        return;
+      }
+      if (f4.state === 'invalid') {
+        btn.disabled = false; btn.textContent = '発行する';
+        alert('発行内容、社内案件番号、またはログインを確認してください。');
+        return;
+      }
+      if (f4.state === 'earlier' && f4.stopped) {
+        document.getElementById('quote_preview').classList.remove('hidden');
+        document.getElementById('done_view').classList.add('hidden');
+        btn.disabled = false; btn.textContent = '発行する';
+        f4.release(confirm('この案件の見積書は、先に受け付けた分の発行が止まっています。お客様に届いているかもしれません。\n\n「キャンセル」を押して、管理者へ連絡してください。\n\n管理者から「もう一度出してよい」と言われた時だけ「OK」を押してください。次に「発行する」を押すと、新しく出します。'));
+        return;
+      }
+      if (f4.state === 'earlier') {
+        btn.disabled = false; btn.textContent = '発行する';
+        alert(f4.excluded ? 'この案件の見積書は、先に押した内容で受け付け済みです。いまの内容では、まだ出ていません。いまの内容でも出す時だけ、もう一度「発行する」を押してください。'
+          : 'この案件の見積書は受け付け済みです。どの内容で出たかは、まだ分かりません。書類の一覧で確かめて、違う時だけ、もう一度「発行する」を押してください。');
+        return;
+      }
+      if (f4.release) {
+        btn.disabled = false; btn.textContent = '発行する';
+        f4.release(confirm('先に押した見積書を受け付けたか、まだ分かりません。\n\n書類の一覧に無く、お客様にも届いていない事を確かめた時だけ「OK」を押してください。次に「発行する」を押すと、新しく出します。\n\n確かめられない時は「キャンセル」を押してください。次に「発行する」を押すと、先の分と重ならないように送り直します。\n\n迷ったら「キャンセル」を押してください。'));
+        return;
+      }
+      if (f4.state !== 'legacy') {
+        if (f4.accepted || f4.state === 'completed') showAccepted();
+        else {
+          document.getElementById('quote_preview').classList.add('hidden');
+          document.getElementById('done_view').classList.remove('hidden');
+        }
+        var completed = f4.state === 'completed';
+        document.getElementById('done_title').textContent = completed
+          ? (syncPayload.email ? '見積書を送信しました' : '見積書を発行しました')
+          : f4.accepted ? '見積書を受け付けました' : '見積書を受け付けたか、まだ分かりません';
+        document.getElementById('done_detail').textContent = completed ? (f4.earlier ? '先に押した分の見積書です。いま新しくは出していません。' : '')
+          : f4.accepted ? '再発行せず、しばらくしてから書類の一覧を確かめてください。'
+          : 'いま押した分が書類の一覧にあれば、もう出ています。押し直さないでください。まだ無ければ、しばらくしてから、もう一度書類の一覧を確かめてください。それでも無ければ、この端末で、この画面を開き直してもう一度押してください。何度押しても変わらない時は、10 分あけてから押してください。';
+        if (completed) document.getElementById('done_links').innerHTML =
+          '<a class="link-invoice" href="' + BASE_URL + 'invoice.html?c=' + encodeURIComponent(Q.case_id) + '">📑 この見積書の請求書を発行する</a>';
+        return;
+      }
+    }
+    // Phase 1: 書類シート書き込み（同期）
     var resp = await gasDiagnosticFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify(syncPayload) });
     var r = await resp.json();
     if (!r.ok) {
@@ -1225,7 +1300,7 @@ async function confirmQuoteSend() {
         run:async function(legacy) {
           var config=window.ECOPITA_DOCUMENT_COMMAND, group=window.ECOPITA_SITE?.group;
           var session=window.ECOPITA_SESSION;
-          if (config?.enabled!==true || config.groupId!==group ||
+          if (quoteRoute==='gas' || config?.enabled!==true || config.groupId!==group ||
               (group!=='main' && config.quote!==true) || !session || session.isAdmin===true ||
               String(session.role||'').toLowerCase()==='admin' || r.command || !session.token) {
             return {state:'legacy',sent:await legacy()};
