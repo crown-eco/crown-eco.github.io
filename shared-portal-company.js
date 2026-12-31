@@ -81,7 +81,7 @@ window.ECOPITA_PORTAL_COMPANY = (function () {
       select.appendChild(entry);
     }
     if (enabled) {
-      option('', '本体');
+      option('', '本隊');
       groups.forEach(function (group) { option(group.id, group.display_name); });
       select.onchange = function () { change(select.value); };
     }

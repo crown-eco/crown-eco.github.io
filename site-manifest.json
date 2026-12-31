@@ -202,7 +202,7 @@
     {
       "path": "shared-portal-company.js",
       "size": 4400,
-      "sha256": "1a60b39fba29ed204ae50c3cab1f6975e9c7928c2ed8e0debe1af768a35cbacd"
+      "sha256": "027f117a184273f76b8e6cf9db1254602db0e7a8f16dd0db6a9b00dc7e42b921"
     },
     {
       "path": "shared-screen-latency.js",
@@ -442,6 +442,12 @@
       "source_commit": "dca1dab226f4213ae50e0baf591800ba79626555",
       "source_sha256": "d1f07bb8e42ad7cf782b03d229254f364ce824fc5cf28662c9bfc04206ef79aa",
       "sha256": "d1f07bb8e42ad7cf782b03d229254f364ce824fc5cf28662c9bfc04206ef79aa"
+    },
+    {
+      "path": "shared-portal-company.js",
+      "source_commit": "9e3e3e80a23feb78eaebd04e0a8a49091f006c0f",
+      "source_sha256": "027f117a184273f76b8e6cf9db1254602db0e7a8f16dd0db6a9b00dc7e42b921",
+      "sha256": "027f117a184273f76b8e6cf9db1254602db0e7a8f16dd0db6a9b00dc7e42b921"
     },
     {
       "path": "shared-site-config.js",
