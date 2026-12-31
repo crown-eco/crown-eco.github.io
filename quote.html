@@ -3,10 +3,10 @@
 <head>
 <link rel="modulepreload" href="./document-command.mjs?v=20261221-1700">
 <script src="./shared-cloud-call.js"></script>
-<script src="./form-session-read.js?v=0c652ade"></script>
+<script src="./form-session-read.js?v=20261227-read"></script>
 <script src="form-direct-read.js?v=20261211-cloud-latency-v1"></script>
-<script src="./shared-site-config.js?v=20261218-f1"></script>
-<script src="./shared-document-read.js?v=20261218-f1"></script>
+<script src="./shared-site-config.js?v=20261231-read"></script>
+<script src="./shared-document-read.js?v=20261228-current"></script>
 <script src="./form-read-wiring.js?v=20261226-session-401-v1"></script>
 <script src="./shared-doc-auth-warm.js"></script>
 <meta charset="UTF-8">
@@ -438,10 +438,10 @@ async function loadData(caseId) {
   var timing = { operation: screenTiming_ }, token = window.ECOPITA_SESSION?.token;
   try {
   try {
-    var cloudRead = window.ECOPITA_FORM_SESSION_READ;
-    var result = cloudRead && await cloudRead.read('quote_lookup', caseId, timing);
-    if (result) { result.assertCurrent(); timing.path = 'cloud'; }
-    var r = result ? result.dto : await formDirectGasRead(gasCall,
+    var screen = window.ECOPITA_DOCUMENT_SCREEN;
+    var result, dbScreen = screen.mode("quote_lookup")==="db";
+      var gasQuote = function () {
+      return formDirectGasRead(gasCall,
       { form_type: 'quote_lookup', case_id: caseId, report_id: paramReportId, p1_sf: 'p1_sf_v1' },
       {
         mode: 'lookup',
@@ -449,6 +449,15 @@ async function loadData(caseId) {
         onStatus: function(status) { document.getElementById('h_case_id').textContent = caseId + '（' + status + '）'; }
       }, timing
     );
+    };
+      var r = await screen.quote(caseId, gasQuote, async function(){
+        var cloudRead = window.ECOPITA_FORM_SESSION_READ;
+        result = cloudRead && await cloudRead.read('quote_lookup',caseId,timing);
+        if (result) { result.assertCurrent(); timing.path='cloud'; return result.dto; }
+        return gasQuote();
+      });
+      if (result) result.assertCurrent();
+      if (dbScreen && r?.registered !== false) timing.path = 'cloud';
     if (!r.ok) {
       if (document.getElementById('lookup_view').classList.contains('hidden')) {
         document.getElementById('lookup_view').classList.remove('hidden');
@@ -492,9 +501,9 @@ async function loadData(caseId) {
     Q.contact_name        = r.contact_name  || '';
     Q.cc_emails           = r.cc_emails     || [];
     renderMain();
-    if (result) result.rendered();
-  } catch(e) {
-    showLkErr('通信エラー: ' + e.message);
+      if (result) result.rendered();
+    } catch(e) {
+      showLkErr(dbScreen?'読み取れませんでした。もう一度お試しください。':'通信エラー: ' + e.message);
   }
   } finally {
     try {
@@ -915,7 +924,7 @@ async function applyQCoupon() {
   if (!code) { res.textContent = 'コードを入力してください'; res.style.color = 'var(--red)'; return; }
   res.textContent = '確認中...'; res.style.color = '#999';
   try {
-    var data = await window.ECOPITA_DOCUMENT_READ.read('coupon_lookup',{code:code},async function(){
+    var data = await window.ECOPITA_DOCUMENT_SCREEN.auxiliary('coupon_lookup',{code:code},async function(){
       return (await gasReadFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ form_type: 'coupon_lookup', code: code }) }, { onStatus: gasReadStatusTarget(res) })).json();
     });
     if (document.getElementById('q_coupon_code').value.trim() !== code) return;
@@ -1037,7 +1046,7 @@ async function lookupStaff() {
   var p = sid; while (p.length < 4) p = '0' + p;
   disp.textContent = '検索中...'; disp.style.color = '#999';
   try {
-    var d = await window.ECOPITA_DOCUMENT_READ.read('staff_lookup',{staff_id:p},async function(){
+    var d = await window.ECOPITA_DOCUMENT_SCREEN.auxiliary('staff_lookup',{staff_id:p},async function(){
       return (await gasReadFetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ form_type: 'staff_lookup', staff_id: p }) }, { onStatus: gasReadStatusTarget(disp) })).json();
     });
     if (document.getElementById('q_staff_id').value.trim() !== sid) return;
@@ -1389,7 +1398,7 @@ function _updateQuoteCustomDiagFeeVisibility_() {
   try {
     var session = window.ECOPITA_SESSION || {};
     if (!session.token || !session.staffId) return;
-    var flags = await window.ECOPITA_DOCUMENT_READ.read('staff_flags',{},async function(){
+    var flags = await window.ECOPITA_DOCUMENT_SCREEN.auxiliary('staff_flags',{},async function(){
       return (await gasReadFetch(GAS_API_URL, {
       method: 'POST',
       body: JSON.stringify({ form_type: 'staff_flags', sessionToken: session.token })

@@ -227,6 +227,7 @@ window.ECOPITA_ORDER_COMMAND = JSON.parse("{\"enabled\":true,\"mode\":\"primary\
 window.CONSENT_PHOTO_STAGE_BASE_URL = JSON.parse("\"https://db-read-68jgmyu8.an.gateway.dev\"");
 window.CONSENT_PHOTO_CLOUD_STAGE = JSON.parse("true");
 window.ECOPITA_FORM_READ_SITE = JSON.parse("{\"enabled\":{\"quote_lookup\":true,\"reserve_lookup\":true},\"siteSlot\":\"site_2\",\"groupId\":\"crown\",\"baseUrl\":\"https://portal-shadow-mhfanijn6a-an.a.run.app\",\"timeoutMs\":5000}");
+window.ECOPITA_DOCUMENT_SCREEN_READS = JSON.parse("{\"crown\":{\"quote_lookup\":\"compare\",\"staff_lookup\":\"compare\",\"staff_flags\":\"compare\",\"coupon_lookup\":\"compare\",\"contract_list\":\"compare\"}}");
 
 // 0353 company reads. Change only the reviewed company/operation cell for rollout.
 (function(root) {

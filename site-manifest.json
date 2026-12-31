@@ -91,8 +91,8 @@
     },
     {
       "path": "form-session-read.js",
-      "size": 10864,
-      "sha256": "75dd5b720efb876e19ad4c0f6aac32f55eaa508a76aeb638f104b251808542e4"
+      "size": 10873,
+      "sha256": "c60a1aa39ebdacaa69c524e8e9fac27dcc7182918708976eea88da70861e1ae5"
     },
     {
       "path": "go.html",
@@ -106,8 +106,8 @@
     },
     {
       "path": "invoice.html",
-      "size": 86145,
-      "sha256": "8a49d5cd343c588dbbba176e099bf9b1d5787d7dfaca74e2e59b54fdbe77e9eb"
+      "size": 87599,
+      "sha256": "d2163dc1f34e77d5934284e7006a2821427706f8d0398643015daccec588f7ae"
     },
     {
       "path": "kanri-fix/index.html",
@@ -136,8 +136,8 @@
     },
     {
       "path": "quote.html",
-      "size": 83095,
-      "sha256": "009514a6f1478ff677187a09bd46630ab5dea8c34bbfefa7f1d8c3232fd5ba98"
+      "size": 83583,
+      "sha256": "4cee7a940491ddec0b59c29f0981dac62a344b2df7df5034edea93c7a38477b6"
     },
     {
       "path": "receipt.html",
@@ -211,8 +211,8 @@
     },
     {
       "path": "shared-site-config.js",
-      "size": 45422,
-      "sha256": "f21212adbc6e8777b11d97efb49bf029fe80eeb925d28faa98c86dcee723eae2"
+      "size": 45636,
+      "sha256": "6762d27fcfa2cd026dcd61dbe2da49d02553ddbb22e26fef83d106129ba6bd1a"
     },
     {
       "path": "write-async-status.js",
@@ -236,8 +236,8 @@
     },
     {
       "path": "shared-document-read.js",
-      "size": 5250,
-      "sha256": "2875e41d6b9bd06cfdb08204aef90a7c55dfed1856b9ac0f03e2684f1996da80"
+      "size": 17681,
+      "sha256": "59ddd644bb0b9f9399867e509dc1a1c0bcf9a14d2300d7bd914820c736fad258"
     },
     {
       "path": "manager-company-switch.js",
@@ -331,9 +331,9 @@
     },
     {
       "path": "form-session-read.js",
-      "source_commit": "e8055c41ffa0db3e29d4a07ade8eb339e259035c",
-      "source_sha256": "62c3465413a681ccb2855846f9dc772e1cf5c6cec1c383e6ce5962f4391fabd8",
-      "sha256": "75dd5b720efb876e19ad4c0f6aac32f55eaa508a76aeb638f104b251808542e4"
+      "source_commit": "2513c9f50b7773df3988500321508f77853a9dca",
+      "source_sha256": "ac5f23df805704b41a545781787f38d3eb08b1bddfbab3431b8439142d4c0055",
+      "sha256": "c60a1aa39ebdacaa69c524e8e9fac27dcc7182918708976eea88da70861e1ae5"
     },
     {
       "path": "index.html",
@@ -343,9 +343,9 @@
     },
     {
       "path": "invoice.html",
-      "source_commit": "6b72ad75c19cbc2ac8ea6c10e1b3276cd4fdae30",
-      "source_sha256": "1e0356b317c68f7f963034c043cfff88b1c27c45269b8c96ad9c22f9d2fbaa00",
-      "sha256": "8a49d5cd343c588dbbba176e099bf9b1d5787d7dfaca74e2e59b54fdbe77e9eb"
+      "source_commit": "2513c9f50b7773df3988500321508f77853a9dca",
+      "source_sha256": "d3caaca127c2a940b0cd853312880df5a6e52cd6b931cb69adf784ce7b3b51d3",
+      "sha256": "d2163dc1f34e77d5934284e7006a2821427706f8d0398643015daccec588f7ae"
     },
     {
       "path": "login.html",
@@ -379,9 +379,9 @@
     },
     {
       "path": "quote.html",
-      "source_commit": "3ad77bf7f4620bf4a95e5b9f8d0da18ac614bd2e",
-      "source_sha256": "346a68805114ce88d211d3cdfdef0f74a864e61bdd820bad197b23dcbb19c7a5",
-      "sha256": "009514a6f1478ff677187a09bd46630ab5dea8c34bbfefa7f1d8c3232fd5ba98"
+      "source_commit": "2513c9f50b7773df3988500321508f77853a9dca",
+      "source_sha256": "d93113340fe5774cbd92b4b681f82be7baa709e494cc7f6f30e73ddcd1009aea",
+      "sha256": "4cee7a940491ddec0b59c29f0981dac62a344b2df7df5034edea93c7a38477b6"
     },
     {
       "path": "receipt.html",
@@ -427,9 +427,9 @@
     },
     {
       "path": "shared-document-read.js",
-      "source_commit": "15921ceb7b1a17a2bbf44025c6749838d0e45a0b",
-      "source_sha256": "2875e41d6b9bd06cfdb08204aef90a7c55dfed1856b9ac0f03e2684f1996da80",
-      "sha256": "2875e41d6b9bd06cfdb08204aef90a7c55dfed1856b9ac0f03e2684f1996da80"
+      "source_commit": "2513c9f50b7773df3988500321508f77853a9dca",
+      "source_sha256": "882b84e18c98a24fe02b123defbb7dcfa98d07ed95f30bc1dfc39cb5d270f813",
+      "sha256": "59ddd644bb0b9f9399867e509dc1a1c0bcf9a14d2300d7bd914820c736fad258"
     },
     {
       "path": "shared-email-check.js",
@@ -445,9 +445,9 @@
     },
     {
       "path": "shared-site-config.js",
-      "source_commit": "595f89958e3d1bce14e49bcaef76fa31dab45c2e",
-      "source_sha256": "13c4ba68263b10e2ad87b36402f20c2067bd574ed857e0d8fc17528bc2deaa41",
-      "sha256": "f21212adbc6e8777b11d97efb49bf029fe80eeb925d28faa98c86dcee723eae2"
+      "source_commit": "2513c9f50b7773df3988500321508f77853a9dca",
+      "source_sha256": "2cac68331083f3ac0b906afa46f328d82c05ba0332fa6ac24f8c7952c453cba2",
+      "sha256": "6762d27fcfa2cd026dcd61dbe2da49d02553ddbb22e26fef83d106129ba6bd1a"
     }
   ]
 }

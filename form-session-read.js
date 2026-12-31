@@ -163,7 +163,7 @@
     if (hasReceiptOriginal(anonymizeReceiptContractFields(dto))) throw Error('dto_invalid');
     return dto;
   }
-  const instance = Object.freeze({ create, validCase, companyReceipt });
+  const instance = Object.freeze({ create, validCase, companyReceipt, project });
   if (typeof module === 'object' && module.exports) module.exports = instance;
   else root.S2FormRead = instance;
 })(typeof globalThis === 'object' ? globalThis : window);

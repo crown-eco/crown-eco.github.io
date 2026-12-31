@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<script src="./shared-site-config.js"></script>
+<script src="./shared-site-config.js?v=20261231-read"></script>
+<script src="./shared-document-read.js?v=20261228-current"></script>
 <script src="./main-screen-f5.js?v=1214-contract-4xx"></script>
 <script src="./shared-doc-auth-warm.js"></script>
 <meta charset="UTF-8">
@@ -397,6 +398,9 @@ function invoiceP1SfBlocked_(errorId) {
 }
 
 var invoiceContractLookupVersion_=0;
+function readInvoiceScreen_(payload,options) {
+  return window.ECOPITA_DOCUMENT_SCREEN.invoice(payload,function(){return gasCall(payload,options);});
+}
 async function doSearch() {
   var id = buildCaseId();
   if (!id) return;
@@ -422,27 +426,31 @@ async function doSearch() {
         onStatus:function(status){if(lookupVersion===invoiceContractLookupVersion_)btn.textContent=status;}
       });
     }
-    var f5=window.ECOPITA_MAIN_SCREEN_F5;
-    var companyGroup=window.ECOPITA_SITE?.group, companyRead=window.ECOPITA_COMPANY_READ;
-    var companyMode=companyGroup && companyGroup!=='main' && companyRead?.mode?.('contract_list',companyGroup);
-    var r=['shadow','primary'].includes(companyMode) ? await companyRead.load('contract_list',companyGroup,window.ECOPITA_SESSION?.token,{case_id:id},
-      function(){return lookupVersion===invoiceContractLookupVersion_&&id===searchCaseId;},legacyContractList) :
-      f5 ? await f5.load({operation:'contract_list',config:window.ECOPITA_MAIN_SCREEN_READS?.contract_list,
-      token:window.ECOPITA_SESSION?.token,payload:{case_id:id},
-      isCurrent:function(){return lookupVersion===invoiceContractLookupVersion_&&id===searchCaseId;},
-      currentToken:function(){return window.ECOPITA_SESSION?.token;},
-      acceptValue:function(result){
-        return (result?.case_id_valid===false && result.ok===false) || (result?.case_id_valid===true &&
-          (result.ok===true?Array.isArray(result.contracts)&&Array.isArray(result.versions):
-            result.ok===false&&result.error==='該当する契約・見積書が見つかりません'));
-      },
-      comparisonFields:['contracts','versions','has_completion','case_id_valid','ok','error'],
-      legacy:legacyContractList,
-      blocked:function(reason){
-        return {ok:false,error:reason==='write_visibility_hold'?'反映の状況が確認できませんでした。もう一度確認してください。':
-          reason==='session_invalid'?'セッションが無効です。再ログインしてください。':'契約一覧を表示する権限を確認できませんでした。'};
-      }
-    }) : await legacyContractList();
+    var dbList=window.ECOPITA_DOCUMENT_SCREEN.mode('contract_list')==='db';
+    var r=await window.ECOPITA_DOCUMENT_SCREEN.invoice({form_type:'contract_list',case_id:id},legacyContractList,async function(){
+      var f5=window.ECOPITA_MAIN_SCREEN_F5;
+          var companyGroup=window.ECOPITA_SITE?.group, companyRead=window.ECOPITA_COMPANY_READ;
+          var companyMode=companyGroup && companyGroup!=='main' && companyRead?.mode?.('contract_list',companyGroup);
+          var r=['shadow','primary'].includes(companyMode) ? await companyRead.load('contract_list',companyGroup,window.ECOPITA_SESSION?.token,{case_id:id},
+            function(){return lookupVersion===invoiceContractLookupVersion_&&id===searchCaseId;},legacyContractList) :
+            f5 ? await f5.load({operation:'contract_list',config:window.ECOPITA_MAIN_SCREEN_READS?.contract_list,
+            token:window.ECOPITA_SESSION?.token,payload:{case_id:id},
+            isCurrent:function(){return lookupVersion===invoiceContractLookupVersion_&&id===searchCaseId;},
+            currentToken:function(){return window.ECOPITA_SESSION?.token;},
+            acceptValue:function(result){
+              return (result?.case_id_valid===false && result.ok===false) || (result?.case_id_valid===true &&
+                (result.ok===true?Array.isArray(result.contracts)&&Array.isArray(result.versions):
+                  result.ok===false&&result.error==='該当する契約・見積書が見つかりません'));
+            },
+            comparisonFields:['contracts','versions','has_completion','case_id_valid','ok','error'],
+            legacy:legacyContractList,
+            blocked:function(reason){
+              return {ok:false,error:reason==='write_visibility_hold'?'反映の状況が確認できませんでした。もう一度確認してください。':
+                reason==='session_invalid'?'セッションが無効です。再ログインしてください。':'契約一覧を表示する権限を確認できませんでした。'};
+            }
+          }) : await legacyContractList();
+      return r;
+    });
     if(lookupVersion!==invoiceContractLookupVersion_||id!==searchCaseId)return;
     if (r.case_id_valid === false) { showError('error_msg', CASE_ID_INVALID_MESSAGE); }
     else if (!r.ok && r.case_id_valid === true) {
@@ -456,7 +464,7 @@ async function doSearch() {
       renderSelection(id, r.contracts || [], r.versions || []);
     }
   } catch(e) {
-    if(lookupVersion===invoiceContractLookupVersion_)showError('error_msg',gasCallErrorMessage(e));
+    if(lookupVersion===invoiceContractLookupVersion_)showError('error_msg',dbList?'読み取れませんでした。もう一度お試しください。':gasCallErrorMessage(e));
   } finally {
     if(lookupVersion===invoiceContractLookupVersion_){
       btn.disabled=false;btn.textContent='検索';
@@ -619,7 +627,7 @@ async function goToUriage() {
     var needFormInfo = (si === 0);
     if (!needItems && !needFormInfo && (sel.type !== 'contract' || ECOPITA_CUSTOMER_TAX.saved(sel.items))) continue;
     try {
-      var ld = await gasCall(
+      var ld = await readInvoiceScreen_(
         { form_type: 'lookup', case_id: searchCaseId, contract_id: sel.contract_id || '', p1_sf: 'p1_sf_v1' },
         {
           mode: 'lookup',
@@ -666,7 +674,7 @@ async function goToUriage() {
         if (ld && ld.transfer_deadline) document.getElementById('inv_deadline').value = ld.transfer_deadline;
       }
     } catch(e) {
-      if (sel.type === 'contract') { showError('error_msg', gasCallErrorMessage(e)); btnN.disabled = false; btnN.textContent = '次へ'; return; }
+      if (!window.ECOPITA_DOCUMENT_SCREEN || window.ECOPITA_DOCUMENT_SCREEN.mode('lookup')==='db' || sel.type === 'contract') { showError('error_msg', window.ECOPITA_DOCUMENT_SCREEN?.mode('lookup')==='db'?'読み取れませんでした。もう一度お試しください。':gasCallErrorMessage(e)); btnN.disabled = false; btnN.textContent = '次へ'; return; }
       if (si === 0) {
         lookupData = {};
         showError('error_msg', gasCallErrorMessage(e));
@@ -756,7 +764,7 @@ async function goToFromScratch() {
   // 顧客情報の補完（取れなくても続行）
   lookupData = {};
   try {
-    var ld = await gasCall(
+    var ld = await readInvoiceScreen_(
       { form_type: 'lookup', case_id: searchCaseId, contract_id: '', p1_sf: 'p1_sf_v1' },
       {
         mode: 'lookup',
@@ -789,6 +797,11 @@ async function goToFromScratch() {
       fillInvoiceCustomerFields({}, '');
     }
   } catch(e) {
+    if (!window.ECOPITA_DOCUMENT_SCREEN || window.ECOPITA_DOCUMENT_SCREEN.mode('lookup')==='db') {
+      btn.disabled=false;btn.textContent='一から作る';
+      showError('error_msg','読み取れませんでした。もう一度お試しください。');
+      return;
+    }
     lookupData = {};
     fillInvoiceCustomerFields({}, '');
     showError('error_msg', gasCallErrorMessage(e));
@@ -1255,7 +1268,7 @@ function invoiceCheckSession_(token, staff) {
 
 async function invoiceSubmissionCheck_(pending, token) {
   if (!pending.phase2_sent && Date.now() - pending.saved_at_ms <= 48 * 60 * 60 * 1000) return;
-  var response = await gasCall(invoiceSubmissionStatusPayload_(pending), { mode: 'lookup', url: GAS_URL });
+  var response = await readInvoiceScreen_(invoiceSubmissionStatusPayload_(pending), { mode: 'lookup', url: GAS_URL });
   invoiceCheckSession_(token, pending.payload.staff_id);
   if (invoiceRejectionMessage_(response)) throw invoiceSubmissionError_(invoiceRejectionMessage_(response));
   if (!response || response.ok !== true) throw invoiceSubmissionError_('前回の請求書発行結果を確認できませんでした。もう一度お試しください。');
@@ -1326,7 +1339,7 @@ async function invoiceWaitForSales_(pending, completion) {
           resolve(null);
         }, 8000);
       });
-      var checked = gasCall(inquiry, options).then(function(result) {
+      var checked = readInvoiceScreen_(inquiry, options).then(function(result) {
         return result && result.ok === true && result.sales_committed === true ? {salesCommitted:true} : null;
       }).catch(function() { return null; });
       return await Promise.race([finished, checked, timeout]);
@@ -1566,7 +1579,9 @@ async function issueInvoice() {
         target: invoiceWriteStatus,
         pendingMessage: window.WriteAsyncStatusV1.COPY.invoicePending,
         callStatus: function(operationIds) {
-          return window.WriteAsyncStatusV1.callGasStatus(GAS_URL, operationIds);
+          return window.ECOPITA_DOCUMENT_SCREEN.invoice({form_type:'write_async_status',
+              case_id:pendingInvoice.case_id,client_submission_id:pendingInvoice.payload.doc_submission_id,
+              operation_ids:operationIds},function(){return window.WriteAsyncStatusV1.callGasStatus(GAS_URL, operationIds);});
         }
       });
     }
