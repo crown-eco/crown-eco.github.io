@@ -121,7 +121,7 @@
     return false;
   }
 
-  function create({ baseUrl, chooseRecentReport, getSession, storage, fetch, crypto, locks, indexedDB, expenseGroup = 'main', screenSite, reservationConfig, timeoutMs = 10_000, reportTimeoutMs = 12_000 }) {
+  function create({ baseUrl, chooseRecentReport, retakeReportSecond, getSession, storage, fetch, crypto, locks, indexedDB, expenseGroup = 'main', screenSite, reservationConfig, timeoutMs = 10_000, reportTimeoutMs = 12_000 }) {
     const base = new URL(baseUrl);
     if (base.protocol !== 'https:' || base.username || base.password || base.origin + '/' !== base.href) throw Error('configuration');
     const running = new Set();
@@ -316,7 +316,40 @@
       const answer=await request(session.token,'report',{operationId:entry.operationId,
         clientRequestId:entry.clientRequestId,payload:{...source,confirm_new_report:true}});
       if (!current('report',session)) return relogin;
-      if (storage.getItem(session.key)!==JSON.stringify(next) || answer?.status===428) return blocked;
+      const taken=reply=>reply?.status===428 && reply.data?.operationId===entry.operationId &&
+        reply.data.state==='hold' && reply.data.reason==='submission_second_taken' &&
+        Object.keys(reply.data).sort().join(',')==='contract,operationId,reason,state';
+      if (storage.getItem(session.key)!==JSON.stringify(next)) return blocked;
+      if (taken(answer)) {
+        const report=source.reportSource, at=report.report_submission_at;
+        if (typeof retakeReportSecond!=='function' || !/^\d{14}$/.test(at) ||
+            JSON.stringify(source)!==snapshot || report.report_submission_case_id!==report.case_id) return blocked;
+        const jst=ms=>new Date(ms+9*3600_000).toISOString().slice(0,19).replace(/\D/g,'');
+        const old=Date.UTC(+at.slice(0,4),+at.slice(4,6)-1,+at.slice(6,8),+at.slice(8,10)-9,+at.slice(10,12),+at.slice(12,14));
+        const now=Date.now();
+        if (!Number.isFinite(old) || jst(old)!==at || now-old>48*3600_000 || old+1000>now+300_000) return blocked;
+        const stamp=jst(Math.max(now,old+1000));
+        const retry={...source,reportSource:{...report,report_submission_at:stamp}};
+        const wireDigest=await digest(retry);
+        if (!current('report',session) || storage.getItem(session.key)!==JSON.stringify(next) ||
+            JSON.stringify(source)!==snapshot || retakeReportSecond(snapshot,stamp)!==true) return blocked;
+        const attempt={...next,wireDigest,postedAt:Date.now()};
+        save(session.key,attempt);
+        const reply=await request(session.token,'report',{operationId:attempt.operationId,
+          clientRequestId:attempt.clientRequestId,payload:{...retry,confirm_new_report:true}});
+        if (!current('report',session)) return relogin;
+        if (storage.getItem(session.key)!==JSON.stringify(attempt)) return blocked;
+        if (taken(reply)) {
+          const recentBinding=await digest([report.case_id,stamp]);
+          if (!current('report',session) || storage.getItem(session.key)!==JSON.stringify(attempt)) return blocked;
+          save(session.key,{operationId:attempt.operationId,clientRequestId:attempt.clientRequestId,
+            digest:attempt.digest,wireDigest,phase:'recent_cancelled',recentBinding});
+          return {state:'submission_second_taken'};
+        }
+        if (reply?.status===428) return blocked;
+        return interpret('report',session,attempt,reply);
+      }
+      if (answer?.status===428) return blocked;
       return interpret('report',session,next,answer);
     }
 
@@ -965,18 +998,50 @@
           const entry=load(key);
           const payload=next=>({reportSource:{...report,report_submission_token:next.clientRequestId,report_submission_at:next.at},
             confirm_new_report:true,replacesOperationId:entry.operationId});
+          const snapshot=JSON.stringify(source);
+          const later=at=>{
+            if (!/^\d{14}$/.test(at)) return null;
+            const old=Date.UTC(+at.slice(0,4),+at.slice(4,6)-1,+at.slice(6,8),+at.slice(8,10)-9,+at.slice(10,12),+at.slice(12,14));
+            const jst=ms=>new Date(ms+9*3600_000).toISOString().slice(0,19).replace(/\D/g,'');
+            const now=Date.now();
+            if (!Number.isFinite(old) || jst(old)!==at || old+1000>now+300_000) return null;
+            return jst(Math.max(now,old+1000));
+          };
+          const fresh=async at=>{
+            const id={operationId:crypto.randomUUID(),clientRequestId:crypto.randomUUID(),at};
+            return {...id,wireDigest:await digest(payload(id))};
+          };
           let next=entry.replacement;
-          // The same report keeps the number that an earlier answer gave it. The server takes a number for 48 hours.
+          // Do not retire a number on a timeout or an uncertain response.
           if (!next || Math.abs(Date.now()-next.postedAt)>=86_400_000 || await digest(payload(next))!==next.wireDigest) {
-            next={operationId:crypto.randomUUID(),clientRequestId:crypto.randomUUID(),at:stamp()};
-            next.wireDigest=await digest(payload(next));
+            const at=entry.retakeAfter ? later(entry.retakeAfter) : stamp();
+            if (!at) return blocked;
+            next=await fresh(at);
           }
-          if (!asked()) return wait;
-          const sending={...entry,phase:'accepted',digest:session.hash,replacement:{...next,postedAt:Date.now()}};
-          save(key,sending);
-          const answer=await request(session.token,'report',{operationId:next.operationId,clientRequestId:next.clientRequestId,payload:payload(next)});
-          if (!current('report',session) || answer?.status===401) return relogin;
-          if (storage.getItem(key)!==JSON.stringify(sending)) return wait;
+          if (!asked() || JSON.stringify(source)!==snapshot) return wait;
+          let sending,answer;
+          for (let attempt=0;attempt<2;attempt++) {
+            sending={...entry,phase:'accepted',digest:session.hash,replacement:{...next,postedAt:Date.now()}};
+            save(key,sending);
+            answer=await request(session.token,'report',{operationId:next.operationId,clientRequestId:next.clientRequestId,payload:payload(next)});
+            if (!current('report',session) || answer?.status===401) return relogin;
+            const currentAttempt=()=>current('report',session) && storage.getItem(key)===JSON.stringify(sending);
+            if (!currentAttempt()) return wait;
+            if (!(answer?.status===428 && answer.data?.operationId===next.operationId && answer.data.state==='hold' &&
+                answer.data.reason==='submission_second_taken' &&
+                Object.keys(answer.data).sort().join(',')==='contract,operationId,reason,state')) break;
+            // Only this refusal establishes non-acceptance. Leave the original stopped
+            // report in place so a later press asks again, never replaying a refused ID.
+            const {replacement,...original}=sending;
+            const again={...original,retakeAfter:next.at};
+            save(key,again);
+            if (attempt===1) return {state:'submission_second_taken'};
+            const at=later(next.at);
+            if (!at || !closedOptions.current() || JSON.stringify(source)!==snapshot) return blocked;
+            next=await fresh(at);
+            if (!current('report',session) || !closedOptions.current() || JSON.stringify(source)!==snapshot ||
+                storage.getItem(key)!==JSON.stringify(again)) return wait;
+          }
           if (answer?.data.operationId!==next.operationId || !holdsReport(answer)) return answer?.status===403 ? {state:'denied'} :
             answer?.status===423 && answer.data.reason==='input_invalid' ? {state:'rejected'} : wait;
           return interpret('report',prior.session,takeReplacement(prior.session,sending),answer);

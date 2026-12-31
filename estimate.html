@@ -1051,7 +1051,7 @@ input[type="date"]{width:100%;max-width:100%;box-sizing:border-box;-webkit-appea
 <script src="./shared-screen-latency.js?v=20260930-gap-v1"></script>
 <script src="./write-async-status.js?v=20260930-gap-v1"></script>
 <script src="./shared-consent-photo.js?v=20261218-1241b"></script>
-<script src="./s4-screen-command.js?v=20261225-2251"></script>
+<script src="./s4-screen-command.js?v=20261231-1605"></script>
 <script src="./shared-cloud-call.js"></script>
 <script src="./form-read-wiring.js"></script>
 <script>
@@ -4953,6 +4953,23 @@ function reportCloudIdentity_(payload) {
   return [payload.report_submission_token,reportBusinessSubmissionKey_(payload,true)];
 }
 
+function reportRetakeSecond_(snapshot,stamp) {
+  var shown=window._pendingPayload;
+  if (!shown || reportWriteRoute()!=='cloud' || reportAttachmentCase_()!==shown.case_id ||
+      reportSamePreview_(window._submittedPayload,shown) || JSON.stringify(generalReportSourceBody(shown,reportSelectedCloud_(shown,reportDocumentReceipt_(shown.case_id))))!==snapshot ||
+      !REPORT_SUBMISSION_STAMP_RE_.test(stamp) || stamp<=shown.report_submission_at) return false;
+  var saved=reportReadPendingSubmission_(shown.case_id,Date.now());
+  if (!saved || saved.sent || saved.intake_id || (saved.documentRoute && (saved.documentRoute!=='cloud' || saved.documentGroup!==reportScreenGroup_())) ||
+      (saved.documentGroup && saved.documentGroup!==reportScreenGroup_()) ||
+      !reportSamePreview_(saved.payload,shown) ||
+      JSON.stringify(reportCloudIdentity_(saved.payload))!==JSON.stringify(reportCloudIdentity_(shown)) ||
+      localStorage.getItem(reportPendingStorageKey_(shown.case_id))!==JSON.stringify(saved)) return false;
+  var updated=reportSavePendingEnvelope_(Object.assign({},saved,{payload:Object.assign({},saved.payload,{report_submission_at:stamp})}));
+  if (localStorage.getItem(reportPendingStorageKey_(shown.case_id))!==JSON.stringify(updated)) return false;
+  shown.report_submission_at=stamp;
+  return true;
+}
+
 async function chooseRecentReport_(recent, minutes, snapshot) {
   var session=window.ECOPITA_SESSION, preview=window._pendingPayload;
   function live() {
@@ -4967,7 +4984,7 @@ async function chooseRecentReport_(recent, minutes, snapshot) {
 }
 
 function reportCloudClient_() {
-  if (!reportCommand) reportCommand = window.ECOPITA_S4_COMMAND.create({chooseRecentReport:chooseRecentReport_,baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl, screenSite:window.ECOPITA_FORM_READ_SITE,
+  if (!reportCommand) reportCommand = window.ECOPITA_S4_COMMAND.create({chooseRecentReport:chooseRecentReport_,retakeReportSecond:reportRetakeSecond_,baseUrl:window.ECOPITA_FORM_READ_SITE.baseUrl, screenSite:window.ECOPITA_FORM_READ_SITE,
     getSession:function() { return window.ECOPITA_SESSION; }, storage:window.localStorage,
     fetch:function(url,init) {
       if (init?.method === 'POST' && new URL(url).pathname === '/interface/f5/command/report') {
@@ -5434,6 +5451,13 @@ async function confirmSend(opened) {
         '内容を確かめて、もう一度送信してください。ほかの端末で送り終えた時は、送らないでください。';
       notice.classList.remove('hidden');
       alert(notice.textContent);
+      return;
+    }
+    if (result.state==='submission_second_taken') {
+      reportSentOnPage_.delete(payload.report_submission_token);
+      button.disabled=false;
+      button.textContent='送信する';
+      reportSendNotice_('もう一度送信してください。');
       return;
     }
     if (result.state==='recent_cancelled') {
