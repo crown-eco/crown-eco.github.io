@@ -161,8 +161,8 @@
     },
     {
       "path": "shared-auth.js",
-      "size": 11359,
-      "sha256": "eba28cfe6e2c559ccfbd95c4ef3099f1f2a10645058fa145b3d3192e9e15dc67"
+      "size": 17502,
+      "sha256": "028a8136c5334d6e7224a985fa60da81a392a65bfe3e7072c9d408ba8f0fb8c0"
     },
     {
       "path": "shared-cloud-call.js",
@@ -409,9 +409,9 @@
     },
     {
       "path": "shared-auth.js",
-      "source_commit": "72341e7d68577102eb7c5c86b5941f98229578ef",
-      "source_sha256": "eba28cfe6e2c559ccfbd95c4ef3099f1f2a10645058fa145b3d3192e9e15dc67",
-      "sha256": "eba28cfe6e2c559ccfbd95c4ef3099f1f2a10645058fa145b3d3192e9e15dc67"
+      "source_commit": "5b014b3d10c06a864bacff4bac704176863c2eca",
+      "source_sha256": "9340f599fa6946979157030013b651e4f19578bb06ea758bf61493092fa0471b",
+      "sha256": "028a8136c5334d6e7224a985fa60da81a392a65bfe3e7072c9d408ba8f0fb8c0"
     },
     {
       "path": "shared-cloud-call.js",
